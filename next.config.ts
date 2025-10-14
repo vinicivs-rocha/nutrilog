@@ -7,6 +7,7 @@ const nextConfig: NextConfig = {
   eslint: {
     ignoreDuringBuilds: true,
   },
+  serverExternalPackages: ['serialport', '@serialport/bindings-cpp', '@serialport/bindings-interface'],
 };
 
 export default nextConfig;
