@@ -3,12 +3,12 @@ import { NextRequest, NextResponse } from 'next/server';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-export async function GET(request: NextRequest) {
+export async function GET() {
   try {
     // Dynamic import para evitar problemas de build
     const { listSerialPorts } = await import('@/lib/serial');
     const devices = await listSerialPorts();
-    
+
     return NextResponse.json({
       success: true,
       devices,
@@ -16,7 +16,7 @@ export async function GET(request: NextRequest) {
     });
   } catch (error) {
     console.error('Erro na API de listagem de portas seriais:', error);
-    
+
     return NextResponse.json(
       {
         success: false,
@@ -33,7 +33,7 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   try {
     const { devicePath } = await request.json();
-    
+
     if (!devicePath) {
       return NextResponse.json(
         {
@@ -43,7 +43,7 @@ export async function POST(request: NextRequest) {
         { status: 400 }
       );
     }
-    
+
     // TODO: Implementar lógica de conexão real
     // Por enquanto, apenas simular uma resposta de sucesso
     return NextResponse.json({
@@ -54,7 +54,7 @@ export async function POST(request: NextRequest) {
     });
   } catch (error) {
     console.error('Erro na API de conexão serial:', error);
-    
+
     return NextResponse.json(
       {
         success: false,

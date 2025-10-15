@@ -1,7 +1,13 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -17,11 +23,11 @@ export default function Home() {
   const fetchDevices = async () => {
     setLoading(true);
     setError(null);
-    
+
     try {
       const response = await fetch('/api/serial/list');
       const data = await response.json();
-      
+
       if (data.success) {
         const devicesWithStatus = data.devices.map((device: SerialDevice) => ({
           ...device,
@@ -31,8 +37,8 @@ export default function Home() {
       } else {
         setError(data.error || 'Erro ao carregar dispositivos');
       }
-    } catch (err) {
-      setError('Erro de conexão ao carregar dispositivos');
+    } catch (error: unknown) {
+      setError(`Erro de conexão ao carregar dispositivos: ${error}`);
     } finally {
       setLoading(false);
     }
@@ -41,13 +47,15 @@ export default function Home() {
   const connectToDevice = async (devicePath: string) => {
     setError(null);
     setSuccess(null);
-    
+
     // Atualizar status para connecting
-    setDevices(prev => prev.map(device => 
-      device.path === devicePath 
-        ? { ...device, status: 'connecting' }
-        : device
-    ));
+    setDevices(prev =>
+      prev.map(device =>
+        device.path === devicePath
+          ? { ...device, status: 'connecting' }
+          : device
+      )
+    );
 
     try {
       const response = await fetch('/api/serial/list', {
@@ -57,44 +65,66 @@ export default function Home() {
         },
         body: JSON.stringify({ devicePath }),
       });
-      
+
       const data = await response.json();
-      
+
       if (data.success) {
         setSuccess(data.message);
-        setDevices(prev => prev.map(device => 
-          device.path === devicePath 
-            ? { ...device, status: 'connected' }
-            : device
-        ));
+        setDevices(prev =>
+          prev.map(device =>
+            device.path === devicePath
+              ? { ...device, status: 'connected' }
+              : device
+          )
+        );
       } else {
         setError(data.error || 'Erro ao conectar ao dispositivo');
-        setDevices(prev => prev.map(device => 
-          device.path === devicePath 
-            ? { ...device, status: 'error' }
-            : device
-        ));
+        setDevices(prev =>
+          prev.map(device =>
+            device.path === devicePath ? { ...device, status: 'error' } : device
+          )
+        );
       }
-    } catch (err) {
-      setError('Erro de conexão ao conectar ao dispositivo');
-      setDevices(prev => prev.map(device => 
-        device.path === devicePath 
-          ? { ...device, status: 'error' }
-          : device
-      ));
+    } catch (error: unknown) {
+      setError(`Erro de conexão ao conectar ao dispositivo: ${error}`);
+      setDevices(prev =>
+        prev.map(device =>
+          device.path === devicePath ? { ...device, status: 'error' } : device
+        )
+      );
     }
   };
 
   const getStatusBadge = (status: string) => {
     switch (status) {
       case 'connected':
-        return <Badge variant="default" className="bg-green-500"><Wifi className="w-3 h-3 mr-1" />Conectado</Badge>;
+        return (
+          <Badge variant="default" className="bg-green-500">
+            <Wifi className="w-3 h-3 mr-1" />
+            Conectado
+          </Badge>
+        );
       case 'connecting':
-        return <Badge variant="secondary"><RefreshCw className="w-3 h-3 mr-1 animate-spin" />Conectando</Badge>;
+        return (
+          <Badge variant="secondary">
+            <RefreshCw className="w-3 h-3 mr-1 animate-spin" />
+            Conectando
+          </Badge>
+        );
       case 'error':
-        return <Badge variant="destructive"><AlertCircle className="w-3 h-3 mr-1" />Erro</Badge>;
+        return (
+          <Badge variant="destructive">
+            <AlertCircle className="w-3 h-3 mr-1" />
+            Erro
+          </Badge>
+        );
       default:
-        return <Badge variant="outline"><WifiOff className="w-3 h-3 mr-1" />Desconectado</Badge>;
+        return (
+          <Badge variant="outline">
+            <WifiOff className="w-3 h-3 mr-1" />
+            Desconectado
+          </Badge>
+        );
     }
   };
 
@@ -102,9 +132,19 @@ export default function Home() {
     const deviceType = getDeviceType(device);
     switch (deviceType) {
       case 'CDC':
-        return <Badge variant="secondary" className="bg-blue-100 text-blue-800"><Cpu className="w-3 h-3 mr-1" />CDC</Badge>;
+        return (
+          <Badge variant="secondary" className="bg-blue-100 text-blue-800">
+            <Cpu className="w-3 h-3 mr-1" />
+            CDC
+          </Badge>
+        );
       case 'USB-UART':
-        return <Badge variant="secondary" className="bg-purple-100 text-purple-800"><Usb className="w-3 h-3 mr-1" />USB-UART</Badge>;
+        return (
+          <Badge variant="secondary" className="bg-purple-100 text-purple-800">
+            <Usb className="w-3 h-3 mr-1" />
+            USB-UART
+          </Badge>
+        );
       default:
         return <Badge variant="outline">Unknown</Badge>;
     }
@@ -140,8 +180,8 @@ export default function Home() {
               Gerencie dispositivos CDC e USB-UART conectados via porta serial
             </p>
           </div>
-          <Button 
-            onClick={fetchDevices} 
+          <Button
+            onClick={fetchDevices}
             disabled={loading}
             className="flex items-center gap-2"
           >
@@ -157,7 +197,7 @@ export default function Home() {
             <AlertDescription>{error}</AlertDescription>
           </Alert>
         )}
-        
+
         {success && (
           <Alert className="mb-6 border-green-200 bg-green-50 text-green-800">
             <Wifi className="h-4 w-4" />
@@ -174,13 +214,14 @@ export default function Home() {
                 Nenhum dispositivo CDC/USB-UART encontrado
               </h3>
               <p className="text-gray-600">
-                Conecte um dispositivo CDC (Arduino) ou USB-UART (FTDI, CH340, etc.) e clique em "Atualizar"
+                Conecte um dispositivo CDC (Arduino) ou USB-UART (FTDI, CH340,
+                etc.) e clique em "Atualizar"
               </p>
             </div>
           ) : (
-            devices.map((device) => (
-              <Card 
-                key={device.path} 
+            devices.map(device => (
+              <Card
+                key={device.path}
                 className={`transition-all duration-200 hover:shadow-md ${getStatusColor(device.status)}`}
               >
                 <CardHeader className="pb-3">
@@ -199,32 +240,40 @@ export default function Home() {
                     </div>
                   </div>
                 </CardHeader>
-                
+
                 <CardContent className="pt-0">
                   <div className="space-y-2 text-sm text-gray-600">
                     {device.serialNumber && (
                       <div>
-                        <span className="font-medium">Série:</span> {device.serialNumber}
+                        <span className="font-medium">Série:</span>{' '}
+                        {device.serialNumber}
                       </div>
                     )}
                     {device.vendorId && (
                       <div>
-                        <span className="font-medium">Vendor ID:</span> {device.vendorId}
+                        <span className="font-medium">Vendor ID:</span>{' '}
+                        {device.vendorId}
                       </div>
                     )}
                     {device.productId && (
                       <div>
-                        <span className="font-medium">Product ID:</span> {device.productId}
+                        <span className="font-medium">Product ID:</span>{' '}
+                        {device.productId}
                       </div>
                     )}
                   </div>
-                  
+
                   <div className="mt-4">
                     <Button
                       onClick={() => connectToDevice(device.path)}
-                      disabled={device.status === 'connecting' || device.status === 'connected'}
+                      disabled={
+                        device.status === 'connecting' ||
+                        device.status === 'connected'
+                      }
                       className="w-full"
-                      variant={device.status === 'connected' ? 'outline' : 'default'}
+                      variant={
+                        device.status === 'connected' ? 'outline' : 'default'
+                      }
                     >
                       {device.status === 'connecting' ? (
                         <>
