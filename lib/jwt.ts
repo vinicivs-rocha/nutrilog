@@ -1,11 +1,11 @@
 import 'server-only';
 
-
 import jwt from 'jsonwebtoken';
 import { JWTPayload } from '@/types/serial';
 
 // Chave secreta do JWT (deve estar em variável de ambiente)
-const JWT_SECRET = process.env.JWT_SECRET || 'fallback-secret-key-for-development-only';
+const JWT_SECRET =
+  process.env.JWT_SECRET || 'fallback-secret-key-for-development-only';
 
 // Tempo de expiração: 1 hora
 const JWT_EXPIRES_IN = '1h';
@@ -45,7 +45,7 @@ export function isTokenExpired(token: string): boolean {
     if (!decoded || !decoded.exp) {
       return true;
     }
-    
+
     const now = Math.floor(Date.now() / 1000);
     return decoded.exp < now;
   } catch (error) {
@@ -62,7 +62,7 @@ export function getTokenTimeRemaining(token: string): number {
     if (!decoded || !decoded.exp) {
       return 0;
     }
-    
+
     const now = Math.floor(Date.now() / 1000);
     return Math.max(0, decoded.exp - now);
   } catch (error) {

@@ -7,6 +7,7 @@ import {
   SerialData,
 } from '@/types/serial';
 import { MockArduinoSerialPort, MOCK_PORTS } from './mock-arduino';
+import { websocketManager } from './websocket-manager';
 
 // Interface comum para portas seriais
 interface ISerialPort {
@@ -97,6 +98,9 @@ class SerialManager {
         if (buffer.length > 100) {
           buffer.shift(); // Remove o mais antigo
         }
+
+        // Enviar dados via WebSocket para clientes conectados
+        websocketManager.broadcastSerialData(portPath, serialData);
       });
 
       port.on('error', error => {
@@ -143,6 +147,9 @@ class SerialManager {
         isMock: isMockPort,
       });
 
+      // Notificar via WebSocket que a porta foi conectada
+      websocketManager.broadcastConnectionStatus(portPath, 'connected');
+
       return true;
     } catch (error) {
       console.error(`Erro ao conectar na porta ${portPath}:`, error);
@@ -176,6 +183,9 @@ class SerialManager {
 
       this.connections.delete(portPath);
       this.dataBuffer.delete(portPath);
+
+      // Notificar via WebSocket que a porta foi desconectada
+      websocketManager.broadcastConnectionStatus(portPath, 'disconnected');
 
       console.log(`Porta ${portPath} desconectada`);
       return true;
@@ -272,6 +282,51 @@ class SerialManager {
       this.disconnect(portPath)
     );
     await Promise.all(promises);
+  }
+
+  /**
+   * Envia comando via WebSocket e retorna resposta
+   */
+  public async sendCommandViaWebSocket(
+    portPath: string,
+    command: string,
+    clientId: string
+  ): Promise<boolean> {
+    try {
+      const connection = this.connections.get(portPath);
+      if (!connection || !connection.isConnected) {
+        websocketManager.sendCommandResponse(
+          clientId,
+          portPath,
+          'ERRO: Porta não conectada'
+        );
+        return false;
+      }
+
+      // Enviar comando para a porta serial
+      const success = await this.send(portPath, command);
+
+      if (success) {
+        // A resposta será enviada automaticamente quando os dados chegarem
+        // via listener de 'data' que já está configurado
+        return true;
+      } else {
+        websocketManager.sendCommandResponse(
+          clientId,
+          portPath,
+          'ERRO: Falha ao enviar comando'
+        );
+        return false;
+      }
+    } catch (error) {
+      console.error(`Erro ao enviar comando via WebSocket:`, error);
+      websocketManager.sendCommandResponse(
+        clientId,
+        portPath,
+        `ERRO: ${error}`
+      );
+      return false;
+    }
   }
 }
 

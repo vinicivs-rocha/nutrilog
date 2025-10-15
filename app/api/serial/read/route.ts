@@ -10,7 +10,7 @@ export async function GET(request: NextRequest) {
   try {
     // Verificar autenticação
     const auth = requireAuth(request);
-    
+
     if (!auth.success) {
       const response: ApiResponse = {
         success: false,
@@ -51,7 +51,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json(response);
   } catch (error) {
     console.error('Erro na API de leitura serial:', error);
-    
+
     const response: ApiResponse = {
       success: false,
       error: 'Falha ao obter dados do dispositivo',

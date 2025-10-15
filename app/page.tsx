@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import {
   Card,
   CardContent,
@@ -21,9 +21,11 @@ import {
   Settings,
   Send,
   TestTube,
+  Radio,
 } from 'lucide-react';
 import { SerialDevice, DeviceWithStatus, getDeviceType } from '@/types/device';
 import { SerialConfig, DEFAULT_SERIAL_CONFIG } from '@/types/serial';
+import { useWebSocket, WebSocketMessage } from '@/lib/use-websocket';
 
 export default function Home() {
   const [devices, setDevices] = useState<DeviceWithStatus[]>([]);
@@ -36,6 +38,79 @@ export default function Home() {
   );
   const [sendData, setSendData] = useState('');
   const [receivedData, setReceivedData] = useState<string[]>([]);
+  const [websocketUrl] = useState<string>('ws://localhost:8080');
+  const [clientId] = useState<string>(
+    () => `client_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`
+  );
+
+  // WebSocket handlers
+  const handleWebSocketMessage = useCallback((message: WebSocketMessage) => {
+    switch (message.type) {
+      case 'serial_data':
+        if (message.data?.data) {
+          setReceivedData(prev => [...prev.slice(-9), message.data.data]);
+        }
+        break;
+
+      case 'connection_status':
+        if (message.data?.status === 'disconnected') {
+          setConnectedDevice(null);
+          setDevices(prev =>
+            prev.map(device =>
+              device.path === message.portPath
+                ? { ...device, status: 'disconnected' }
+                : device
+            )
+          );
+          setError('Conexão com a porta serial foi perdida');
+        }
+        break;
+
+      case 'command_response':
+        if (message.data?.response) {
+          setReceivedData(prev => [...prev.slice(-9), message.data.response]);
+        }
+        break;
+
+      case 'error':
+        setError(
+          `Erro na porta serial: ${message.data?.error || 'Erro desconhecido'}`
+        );
+        break;
+
+      default:
+        console.log('Mensagem WebSocket não tratada:', message);
+    }
+  }, []);
+
+  const handleWebSocketOpen = useCallback(() => {
+    console.log('WebSocket conectado');
+    setSuccess('Conexão em tempo real estabelecida');
+  }, []);
+
+  const handleWebSocketClose = useCallback(() => {
+    console.log('WebSocket desconectado');
+    setError('Conexão em tempo real perdida');
+  }, []);
+
+  const handleWebSocketError = useCallback((error: Event) => {
+    console.error('Erro no WebSocket:', error);
+    setError('Erro na conexão em tempo real');
+  }, []);
+
+  // WebSocket hook
+  const { isConnected: wsConnected, sendCommand: wsSendCommand } = useWebSocket(
+    {
+      url: websocketUrl,
+      clientId,
+      onMessage: handleWebSocketMessage,
+      onOpen: handleWebSocketOpen,
+      onClose: handleWebSocketClose,
+      onError: handleWebSocketError,
+      reconnectInterval: 3000,
+      maxReconnectAttempts: 5,
+    }
+  );
 
   const fetchDevices = async () => {
     setLoading(true);
@@ -83,6 +158,7 @@ export default function Home() {
         body: JSON.stringify({
           devicePath,
           config: serialConfig,
+          clientId,
         }),
       });
 
@@ -130,6 +206,9 @@ export default function Home() {
         headers: {
           'Content-Type': 'application/json',
         },
+        body: JSON.stringify({
+          clientId,
+        }),
       });
 
       const data = await response.json();
@@ -156,41 +235,16 @@ export default function Home() {
   const sendDataToDevice = async () => {
     if (!connectedDevice || !sendData.trim()) return;
 
-    try {
-      const response = await fetch('/api/serial/write', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ data: sendData }),
-      });
-
-      const data = await response.json();
-
-      if (data.success) {
+    // Se WebSocket estiver conectado, usar WebSocket
+    if (wsConnected && wsSendCommand) {
+      const success = wsSendCommand(sendData);
+      if (success) {
         setSendData('');
-        setSuccess('Dados enviados com sucesso');
+        setSuccess('Dados enviados via WebSocket');
       } else {
-        setError(data.error || 'Erro ao enviar dados');
+        setError('Erro ao enviar dados via WebSocket');
       }
-    } catch (error: unknown) {
-      setError(`Erro ao enviar dados: ${error}`);
-    }
-  };
-
-  const fetchReceivedData = async () => {
-    if (!connectedDevice) return;
-
-    try {
-      const response = await fetch('/api/serial/read?lastOnly=true');
-      const data = await response.json();
-
-      if (data.success && data.data.data.length > 0) {
-        const newData = data.data.data[0].data;
-        setReceivedData(prev => [...prev.slice(-9), newData]); // Manter últimos 10
-      }
-    } catch (error: unknown) {
-      console.error('Erro ao obter dados recebidos:', error);
+      return;
     }
   };
 
@@ -284,14 +338,6 @@ export default function Home() {
   useEffect(() => {
     fetchDevices();
   }, []);
-
-  // Buscar dados recebidos periodicamente quando conectado
-  useEffect(() => {
-    if (!connectedDevice) return;
-
-    const interval = setInterval(fetchReceivedData, 1000); // A cada 1 segundo
-    return () => clearInterval(interval);
-  }, [connectedDevice]);
 
   return (
     <div className="min-h-screen bg-gray-50">
@@ -449,6 +495,17 @@ export default function Home() {
                     MOCK
                   </Badge>
                 )}
+                <Badge
+                  variant="secondary"
+                  className={`ml-2 ${
+                    wsConnected
+                      ? 'bg-green-100 text-green-800'
+                      : 'bg-gray-100 text-gray-800'
+                  }`}
+                >
+                  <Radio className="w-3 h-3 mr-1" />
+                  {wsConnected ? 'WebSocket Ativo' : 'WebSocket Inativo'}
+                </Badge>
               </CardTitle>
             </CardHeader>
             <CardContent>
@@ -517,13 +574,24 @@ export default function Home() {
 
                 {/* Dados Recebidos */}
                 <div>
-                  <h4 className="font-medium text-gray-900 mb-3">
+                  <h4 className="font-medium text-gray-900 mb-3 flex items-center gap-2">
                     Dados Recebidos
+                    {wsConnected && (
+                      <Badge
+                        variant="secondary"
+                        className="bg-green-100 text-green-800 text-xs"
+                      >
+                        <Radio className="w-3 h-3 mr-1" />
+                        Tempo Real
+                      </Badge>
+                    )}
                   </h4>
                   <div className="bg-gray-100 p-3 rounded-md h-32 overflow-y-auto">
                     {receivedData.length === 0 ? (
                       <p className="text-gray-500 text-sm">
-                        Nenhum dado recebido ainda...
+                        {wsConnected
+                          ? 'Aguardando dados em tempo real...'
+                          : 'Nenhum dado recebido ainda...'}
                       </p>
                     ) : (
                       receivedData.map((data, index) => (

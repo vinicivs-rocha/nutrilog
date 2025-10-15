@@ -10,7 +10,7 @@ export async function POST(request: NextRequest) {
   try {
     // Verificar autenticação
     const auth = requireAuth(request);
-    
+
     if (!auth.success) {
       const response: ApiResponse = {
         success: false,
@@ -33,7 +33,7 @@ export async function POST(request: NextRequest) {
 
     // Enviar dados para a porta serial
     const sent = await serialManager.send(portPath, data);
-    
+
     if (!sent) {
       const response: ApiResponse = {
         success: false,
@@ -55,7 +55,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(response);
   } catch (error) {
     console.error('Erro na API de escrita serial:', error);
-    
+
     const response: ApiResponse = {
       success: false,
       error: 'Falha ao enviar dados para o dispositivo',

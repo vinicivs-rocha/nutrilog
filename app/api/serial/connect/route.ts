@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { serialManager } from '@/lib/serial-manager';
 import { generateToken } from '@/lib/jwt';
+import { websocketManager } from '@/lib/websocket-manager';
 import { SerialConfig, ApiResponse } from '@/types/serial';
 
 export const runtime = 'nodejs';
@@ -12,9 +13,11 @@ export async function POST(request: NextRequest) {
     const {
       devicePath,
       config,
+      clientId,
     }: {
       devicePath: string;
       config?: Partial<SerialConfig>;
+      clientId?: string;
     } = body;
 
     if (!devicePath) {
@@ -39,6 +42,11 @@ export async function POST(request: NextRequest) {
     // Gerar token JWT
     const token = generateToken(devicePath);
 
+    // Associar cliente à porta via WebSocket se clientId for fornecido
+    if (clientId) {
+      websocketManager.associateClientWithPort(clientId, devicePath);
+    }
+
     // Criar resposta com cookie httpOnly
     const response: ApiResponse = {
       success: true,
@@ -46,6 +54,7 @@ export async function POST(request: NextRequest) {
       data: {
         devicePath,
         status: 'connected',
+        websocketUrl: 'ws://localhost:8080',
       },
     };
 

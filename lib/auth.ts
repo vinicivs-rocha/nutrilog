@@ -1,6 +1,5 @@
 import 'server-only';
 
-
 import { NextRequest } from 'next/server';
 import { verifyToken } from './jwt';
 import { serialManager } from './serial-manager';
@@ -12,7 +11,7 @@ export function getSerialPortFromRequest(request: NextRequest): string | null {
   try {
     // Obter token do cookie
     const token = request.cookies.get('serial-token')?.value;
-    
+
     if (!token) {
       return null;
     }
@@ -38,22 +37,22 @@ export function getSerialPortFromRequest(request: NextRequest): string | null {
 /**
  * Middleware para verificar autenticação em rotas protegidas
  */
-export function requireAuth(request: NextRequest): { 
-  success: boolean; 
-  portPath?: string; 
-  error?: string 
+export function requireAuth(request: NextRequest): {
+  success: boolean;
+  portPath?: string;
+  error?: string;
 } {
   const portPath = getSerialPortFromRequest(request);
-  
+
   if (!portPath) {
     return {
       success: false,
-      error: 'Token inválido ou porta não conectada'
+      error: 'Token inválido ou porta não conectada',
     };
   }
 
   return {
     success: true,
-    portPath
+    portPath,
   };
 }

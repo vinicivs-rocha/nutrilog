@@ -11,6 +11,9 @@ dependencies:
   '@tailwindcss/postcss':
     specifier: ^4.1.14
     version: 4.1.14
+  '@types/serialport':
+    specifier: ^10.2.0
+    version: 10.2.0
   class-variance-authority:
     specifier: ^0.7.1
     version: 0.7.1
@@ -47,6 +50,9 @@ dependencies:
   turbo:
     specifier: ^2.5.4
     version: 2.5.8
+  ws:
+    specifier: ^8.18.3
+    version: 8.18.3
 
 devDependencies:
   '@eslint/eslintrc':
@@ -64,6 +70,9 @@ devDependencies:
   '@types/react-dom':
     specifier: ^19.1.6
     version: 19.2.2(@types/react@19.2.2)
+  '@types/ws':
+    specifier: ^8.18.1
+    version: 8.18.1
   '@typescript-eslint/eslint-plugin':
     specifier: ^8.46.1
     version: 8.46.1(@typescript-eslint/parser@8.46.1)(eslint@9.37.0)(typescript@5.9.3)
@@ -956,6 +965,12 @@ packages:
     transitivePeerDependencies:
       - supports-color
     dev: false
+
+  /@types/ws@8.18.1:
+    resolution: {integrity: sha512-ThVF6DCVhA8kUGy+aazFQ4kXQ7E1Ty7A3ypFOe0IcJV8O/M511G99AW24irKrW56Wt44yG9+ij8FaqoBGkuBXg==}
+    dependencies:
+      '@types/node': 22.18.10
+    dev: true
 
   /@typescript-eslint/eslint-plugin@8.46.1(@typescript-eslint/parser@8.46.1)(eslint@9.37.0)(typescript@5.9.3):
     resolution: {integrity: sha512-rUsLh8PXmBjdiPY+Emjz9NX2yHvhS11v0SR6xNJkm5GM1MO9ea/1GoDKlHHZGrOJclL/cZ2i/vRUYVtjRhrHVQ==}
@@ -3861,6 +3876,19 @@ packages:
     resolution: {integrity: sha512-BN22B5eaMMI9UMtjrGd5g5eCYPpCPDUy0FJXbYsaT5zYxjFOckS53SQDE3pWkVoWpHXVb3BrYcEN4Twa55B5cA==}
     engines: {node: '>=0.10.0'}
     dev: true
+
+  /ws@8.18.3:
+    resolution: {integrity: sha512-PEIGCY5tSlUt50cqyMXfCzX+oOPqN0vuGqWzbcJ2xvnkzkq46oOpz7dQaTDBdfICb4N14+GARUDw2XV2N4tvzg==}
+    engines: {node: '>=10.0.0'}
+    peerDependencies:
+      bufferutil: ^4.0.1
+      utf-8-validate: '>=5.0.2'
+    peerDependenciesMeta:
+      bufferutil:
+        optional: true
+      utf-8-validate:
+        optional: true
+    dev: false
 
   /yallist@5.0.0:
     resolution: {integrity: sha512-YgvUTfwqyc7UXVMrB+SImsVYSmTS8X/tSrtdNZMImM+n7+QTriRXyXim0mBrTXNeqzVF0KWGgHPeiyViFFrNDw==}
