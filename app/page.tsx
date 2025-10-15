@@ -39,7 +39,7 @@ export default function Home() {
   const [sendData, setSendData] = useState('');
   const [receivedData, setReceivedData] = useState<string[]>([]);
   const [websocketUrl] = useState<string>('ws://localhost:8080');
-  const [clientId] = useState<string>(
+  const [clientId, setClientId] = useState<string>(
     () => `client_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`
   );
 
@@ -63,6 +63,16 @@ export default function Home() {
             )
           );
           setError('Conexão com a porta serial foi perdida');
+        } else if (message.data?.status === 'connected') {
+          setConnectedDevice(null);
+          setDevices(prev =>
+            prev.map(device =>
+              device.path === message.portPath
+                ? { ...device, status: 'connected' }
+                : device
+            )
+          );
+          setClientId(message.data?.clientId);
         }
         break;
 

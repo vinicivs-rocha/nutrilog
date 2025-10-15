@@ -26,19 +26,22 @@ interface SerialConnection {
   isMock: boolean;
 }
 
+declare global {
+  var _serialManager: SerialManager | undefined;
+}
+
 // Singleton para gerenciar conexões seriais
 class SerialManager {
-  private static instance: SerialManager;
   private connections: Map<string, SerialConnection> = new Map();
   private dataBuffer: Map<string, SerialData[]> = new Map();
 
   private constructor() {}
 
   public static getInstance(): SerialManager {
-    if (!SerialManager.instance) {
-      SerialManager.instance = new SerialManager();
+    if (!globalThis._serialManager) {
+      globalThis._serialManager = new SerialManager();
     }
-    return SerialManager.instance;
+    return globalThis._serialManager;
   }
 
   /**

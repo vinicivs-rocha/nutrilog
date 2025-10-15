@@ -38,9 +38,6 @@ export function initializeWebSocketServer() {
     wss.on('connection', ws => {
       // Gerar ID único para o cliente
       const clientId = `client_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
-
-      console.log(`Nova conexão WebSocket: ${clientId}`);
-
       // Adicionar cliente ao gerenciador
       websocketManager.addClient(clientId, ws);
 
@@ -58,7 +55,9 @@ export function initializeWebSocketServer() {
       console.error('Erro no servidor WebSocket:', error);
     });
 
-    console.log('Servidor WebSocket iniciado na porta 8080');
+    wss.on('close', () => {
+      console.log('Servidor WebSocket parado');
+    });
   } catch (error) {
     console.error('Erro ao iniciar servidor WebSocket:', error);
     console.error('Detalhes do erro:', error);

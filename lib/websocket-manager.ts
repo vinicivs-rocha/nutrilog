@@ -2,7 +2,6 @@ import 'server-only';
 
 import { SerialData } from '@/types/serial';
 import { EventEmitter } from 'events';
-import { randomUUID } from 'crypto';
 import { WebSocket } from 'ws';
 
 // Interface para mensagens WebSocket
@@ -26,10 +25,13 @@ interface ClientConnection {
   lastPing: number;
 }
 
+// Augment global for TS
+declare global {
+  var _websocketManager: WebSocketManager | undefined;
+}
+
 // Gerenciador singleton de WebSockets
 class WebSocketManager extends EventEmitter {
-  private static instance: WebSocketManager | null = null;
-  private instanceId: string = randomUUID();
   private clients: Map<string, ClientConnection> = new Map();
   private heartbeatInterval: NodeJS.Timeout | null = null;
   private static isInitialized = false;
@@ -41,14 +43,11 @@ class WebSocketManager extends EventEmitter {
   }
 
   public static getInstance(): WebSocketManager {
-    console.log('=== getInstance DEBUG ===');
-    if (!WebSocketManager.instance) {
-      console.log('Creating new WebSocketManager instance');
-      WebSocketManager.instance = new WebSocketManager();
+    if (!globalThis._websocketManager) {
+      globalThis._websocketManager = new WebSocketManager();
     } else {
-      console.log('Returning existing WebSocketManager instance');
     }
-    return WebSocketManager.instance;
+    return globalThis._websocketManager;
   }
 
   public static isInstanceInitialized(): boolean {
@@ -99,9 +98,6 @@ class WebSocketManager extends EventEmitter {
     if (connection) {
       connection.ws.close();
       this.clients.delete(clientId);
-      console.log(
-        `Cliente WebSocket ${clientId} desconectado. Total: ${this.clients.size}`
-      );
     }
   }
 
@@ -110,7 +106,6 @@ class WebSocketManager extends EventEmitter {
    */
   public associateClientWithPort(clientId: string, portPath: string): void {
     const connection = this.clients.get(clientId);
-    console.log('associateClientWithPort', this.instanceId, this.clients);
     if (connection) {
       connection.portPath = portPath;
       this.sendToClient(clientId, {
@@ -238,10 +233,6 @@ class WebSocketManager extends EventEmitter {
 
         case 'send_command':
           if (connection.portPath && data.command) {
-            console.log(`Processando comando do cliente ${clientId}:`, {
-              portPath: connection.portPath,
-              command: data.command,
-            });
             // Emitir evento para o SerialManager processar
             this.emit('send_command', {
               clientId,
@@ -270,7 +261,7 @@ class WebSocketManager extends EventEmitter {
           break;
 
         default:
-          console.log(`Tipo de mensagem desconhecido: ${data.type}`);
+          console.warn(`Tipo de mensagem desconhecido: ${data.type}`);
       }
     } catch (error) {
       console.error(
@@ -287,7 +278,7 @@ class WebSocketManager extends EventEmitter {
     this.heartbeatInterval = setInterval(() => {
       this.clients.forEach((connection, clientId) => {
         if (!connection.isAlive) {
-          console.log(
+          console.warn(
             `Cliente ${clientId} não respondeu ao ping, removendo...`
           );
           this.removeClient(clientId);
@@ -339,8 +330,7 @@ class WebSocketManager extends EventEmitter {
     this.stopHeartbeat();
 
     // Limpar instâncias globais
-    WebSocketManager.instance = null;
-    WebSocketManager.isInitialized = false;
+    globalThis._websocketManager = undefined;
   }
 }
 
