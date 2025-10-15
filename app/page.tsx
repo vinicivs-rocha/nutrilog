@@ -11,14 +11,31 @@ import {
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Alert, AlertDescription } from '@/components/ui/alert';
-import { RefreshCw, Wifi, WifiOff, AlertCircle, Cpu, Usb } from 'lucide-react';
+import {
+  RefreshCw,
+  Wifi,
+  WifiOff,
+  AlertCircle,
+  Cpu,
+  Usb,
+  Settings,
+  Send,
+  TestTube,
+} from 'lucide-react';
 import { SerialDevice, DeviceWithStatus, getDeviceType } from '@/types/device';
+import { SerialConfig, DEFAULT_SERIAL_CONFIG } from '@/types/serial';
 
 export default function Home() {
   const [devices, setDevices] = useState<DeviceWithStatus[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
+  const [connectedDevice, setConnectedDevice] = useState<string | null>(null);
+  const [serialConfig, setSerialConfig] = useState<SerialConfig>(
+    DEFAULT_SERIAL_CONFIG
+  );
+  const [sendData, setSendData] = useState('');
+  const [receivedData, setReceivedData] = useState<string[]>([]);
 
   const fetchDevices = async () => {
     setLoading(true);
@@ -58,18 +75,22 @@ export default function Home() {
     );
 
     try {
-      const response = await fetch('/api/serial/list', {
+      const response = await fetch('/api/serial/connect', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ devicePath }),
+        body: JSON.stringify({
+          devicePath,
+          config: serialConfig,
+        }),
       });
 
       const data = await response.json();
 
       if (data.success) {
         setSuccess(data.message);
+        setConnectedDevice(devicePath);
         setDevices(prev =>
           prev.map(device =>
             device.path === devicePath
@@ -77,6 +98,8 @@ export default function Home() {
               : device
           )
         );
+        // Limpar dados recebidos anteriores
+        setReceivedData([]);
       } else {
         setError(data.error || 'Erro ao conectar ao dispositivo');
         setDevices(prev =>
@@ -92,6 +115,82 @@ export default function Home() {
           device.path === devicePath ? { ...device, status: 'error' } : device
         )
       );
+    }
+  };
+
+  const disconnectFromDevice = async () => {
+    if (!connectedDevice) return;
+
+    setError(null);
+    setSuccess(null);
+
+    try {
+      const response = await fetch('/api/serial/disconnect', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+      });
+
+      const data = await response.json();
+
+      if (data.success) {
+        setSuccess(data.message);
+        setConnectedDevice(null);
+        setDevices(prev =>
+          prev.map(device =>
+            device.path === connectedDevice
+              ? { ...device, status: 'disconnected' }
+              : device
+          )
+        );
+        setReceivedData([]);
+      } else {
+        setError(data.error || 'Erro ao desconectar do dispositivo');
+      }
+    } catch (error: unknown) {
+      setError(`Erro de conexão ao desconectar do dispositivo: ${error}`);
+    }
+  };
+
+  const sendDataToDevice = async () => {
+    if (!connectedDevice || !sendData.trim()) return;
+
+    try {
+      const response = await fetch('/api/serial/write', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ data: sendData }),
+      });
+
+      const data = await response.json();
+
+      if (data.success) {
+        setSendData('');
+        setSuccess('Dados enviados com sucesso');
+      } else {
+        setError(data.error || 'Erro ao enviar dados');
+      }
+    } catch (error: unknown) {
+      setError(`Erro ao enviar dados: ${error}`);
+    }
+  };
+
+  const fetchReceivedData = async () => {
+    if (!connectedDevice) return;
+
+    try {
+      const response = await fetch('/api/serial/read?lastOnly=true');
+      const data = await response.json();
+
+      if (data.success && data.data.data.length > 0) {
+        const newData = data.data.data[0].data;
+        setReceivedData(prev => [...prev.slice(-9), newData]); // Manter últimos 10
+      }
+    } catch (error: unknown) {
+      console.error('Erro ao obter dados recebidos:', error);
     }
   };
 
@@ -128,8 +227,27 @@ export default function Home() {
     }
   };
 
+  const isMockDevice = (device: SerialDevice): boolean => {
+    const mockPaths = ['/dev/ttyACM0', '/dev/ttyUSB0', 'COM3'];
+    return (
+      mockPaths.includes(device.path) &&
+      (device.serialNumber?.startsWith('MOCK') ?? false)
+    );
+  };
+
   const getDeviceTypeBadge = (device: SerialDevice) => {
     const deviceType = getDeviceType(device);
+    const isMock = isMockDevice(device);
+
+    if (isMock) {
+      return (
+        <Badge variant="secondary" className="bg-orange-100 text-orange-800">
+          <TestTube className="w-3 h-3 mr-1" />
+          MOCK
+        </Badge>
+      );
+    }
+
     switch (deviceType) {
       case 'CDC':
         return (
@@ -167,6 +285,14 @@ export default function Home() {
     fetchDevices();
   }, []);
 
+  // Buscar dados recebidos periodicamente quando conectado
+  useEffect(() => {
+    if (!connectedDevice) return;
+
+    const interval = setInterval(fetchReceivedData, 1000); // A cada 1 segundo
+    return () => clearInterval(interval);
+  }, [connectedDevice]);
+
   return (
     <div className="min-h-screen bg-gray-50">
       <div className="container mx-auto px-4 py-8">
@@ -203,6 +329,214 @@ export default function Home() {
             <Wifi className="h-4 w-4" />
             <AlertDescription>{success}</AlertDescription>
           </Alert>
+        )}
+
+        {/* Configurações de Porta Serial */}
+        <Card className="mb-6">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <Settings className="w-5 h-5" />
+              Configurações da Porta Serial
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">
+                  Baud Rate
+                </label>
+                <select
+                  value={serialConfig.baudRate}
+                  onChange={e =>
+                    setSerialConfig(prev => ({
+                      ...prev,
+                      baudRate: parseInt(e.target.value),
+                    }))
+                  }
+                  className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
+                >
+                  <option value={9600}>9600</option>
+                  <option value={19200}>19200</option>
+                  <option value={38400}>38400</option>
+                  <option value={57600}>57600</option>
+                  <option value={115200}>115200</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">
+                  Data Bits
+                </label>
+                <select
+                  value={serialConfig.dataBits}
+                  onChange={e =>
+                    setSerialConfig(prev => ({
+                      ...prev,
+                      dataBits: parseInt(e.target.value) as 5 | 6 | 7 | 8,
+                    }))
+                  }
+                  className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
+                >
+                  <option value={8}>8</option>
+                  <option value={7}>7</option>
+                  <option value={6}>6</option>
+                  <option value={5}>5</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">
+                  Stop Bits
+                </label>
+                <select
+                  value={serialConfig.stopBits}
+                  onChange={e =>
+                    setSerialConfig(prev => ({
+                      ...prev,
+                      stopBits: parseInt(e.target.value) as 1 | 2,
+                    }))
+                  }
+                  className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
+                >
+                  <option value={1}>1</option>
+                  <option value={2}>2</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">
+                  Parity
+                </label>
+                <select
+                  value={serialConfig.parity}
+                  onChange={e =>
+                    setSerialConfig(prev => ({
+                      ...prev,
+                      parity: e.target.value as
+                        | 'none'
+                        | 'even'
+                        | 'odd'
+                        | 'mark'
+                        | 'space',
+                    }))
+                  }
+                  className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
+                >
+                  <option value="none">None</option>
+                  <option value="even">Even</option>
+                  <option value="odd">Odd</option>
+                  <option value="mark">Mark</option>
+                  <option value="space">Space</option>
+                </select>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+
+        {/* Controles de Comunicação */}
+        {connectedDevice && (
+          <Card className="mb-6">
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <Send className="w-5 h-5" />
+                Comunicação Serial - {connectedDevice}
+                {isMockDevice({
+                  path: connectedDevice,
+                  serialNumber: 'MOCK',
+                } as SerialDevice) && (
+                  <Badge
+                    variant="secondary"
+                    className="bg-orange-100 text-orange-800 ml-2"
+                  >
+                    <TestTube className="w-3 h-3 mr-1" />
+                    MOCK
+                  </Badge>
+                )}
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              {/* Ajuda para Mock */}
+              {isMockDevice({
+                path: connectedDevice,
+                serialNumber: 'MOCK',
+              } as SerialDevice) && (
+                <div className="mb-4 p-3 bg-orange-50 border border-orange-200 rounded-md">
+                  <h4 className="font-medium text-orange-800 mb-2">
+                    <TestTube className="w-4 h-4 inline mr-1" />
+                    Comandos Mock Arduino Disponíveis:
+                  </h4>
+                  <div className="text-sm text-orange-700 grid grid-cols-2 gap-1">
+                    <div>
+                      <code>ping</code> - Responde "pong"
+                    </div>
+                    <div>
+                      <code>status</code> - Status do dispositivo
+                    </div>
+                    <div>
+                      <code>version</code> - Versão do firmware
+                    </div>
+                    <div>
+                      <code>temp</code> - Temperatura simulada
+                    </div>
+                    <div>
+                      <code>humidity</code> - Umidade simulada
+                    </div>
+                    <div>
+                      <code>led_on</code> - Liga LED
+                    </div>
+                    <div>
+                      <code>led_off</code> - Desliga LED
+                    </div>
+                    <div>
+                      <code>help</code> - Lista comandos
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              <div className="grid md:grid-cols-2 gap-6">
+                {/* Envio de Dados */}
+                <div>
+                  <h4 className="font-medium text-gray-900 mb-3">
+                    Enviar Dados
+                  </h4>
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={sendData}
+                      onChange={e => setSendData(e.target.value)}
+                      placeholder="Digite os dados para enviar..."
+                      className="flex-1 px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
+                      onKeyPress={e => e.key === 'Enter' && sendDataToDevice()}
+                    />
+                    <Button
+                      onClick={sendDataToDevice}
+                      disabled={!sendData.trim()}
+                    >
+                      <Send className="w-4 h-4" />
+                    </Button>
+                  </div>
+                </div>
+
+                {/* Dados Recebidos */}
+                <div>
+                  <h4 className="font-medium text-gray-900 mb-3">
+                    Dados Recebidos
+                  </h4>
+                  <div className="bg-gray-100 p-3 rounded-md h-32 overflow-y-auto">
+                    {receivedData.length === 0 ? (
+                      <p className="text-gray-500 text-sm">
+                        Nenhum dado recebido ainda...
+                      </p>
+                    ) : (
+                      receivedData.map((data, index) => (
+                        <div key={index} className="text-sm font-mono mb-1">
+                          {data}
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
         )}
 
         {/* Lista de Dispositivos */}
@@ -263,35 +597,35 @@ export default function Home() {
                     )}
                   </div>
 
-                  <div className="mt-4">
-                    <Button
-                      onClick={() => connectToDevice(device.path)}
-                      disabled={
-                        device.status === 'connecting' ||
-                        device.status === 'connected'
-                      }
-                      className="w-full"
-                      variant={
-                        device.status === 'connected' ? 'outline' : 'default'
-                      }
-                    >
-                      {device.status === 'connecting' ? (
-                        <>
-                          <RefreshCw className="w-4 h-4 mr-2 animate-spin" />
-                          Conectando...
-                        </>
-                      ) : device.status === 'connected' ? (
-                        <>
-                          <Wifi className="w-4 h-4 mr-2" />
-                          Conectado
-                        </>
-                      ) : (
-                        <>
-                          <Wifi className="w-4 h-4 mr-2" />
-                          Conectar
-                        </>
-                      )}
-                    </Button>
+                  <div className="mt-4 space-y-2">
+                    {device.status === 'connected' ? (
+                      <Button
+                        onClick={disconnectFromDevice}
+                        className="w-full"
+                        variant="destructive"
+                      >
+                        <WifiOff className="w-4 h-4 mr-2" />
+                        Desconectar
+                      </Button>
+                    ) : (
+                      <Button
+                        onClick={() => connectToDevice(device.path)}
+                        disabled={device.status === 'connecting'}
+                        className="w-full"
+                      >
+                        {device.status === 'connecting' ? (
+                          <>
+                            <RefreshCw className="w-4 h-4 mr-2 animate-spin" />
+                            Conectando...
+                          </>
+                        ) : (
+                          <>
+                            <Wifi className="w-4 h-4 mr-2" />
+                            Conectar
+                          </>
+                        )}
+                      </Button>
+                    )}
                   </div>
                 </CardContent>
               </Card>

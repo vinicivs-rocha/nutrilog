@@ -29,38 +29,3 @@ export async function GET() {
   }
 }
 
-// Endpoint para conectar a um dispositivo (placeholder para futuras implementações)
-export async function POST(request: NextRequest) {
-  try {
-    const { devicePath } = await request.json();
-
-    if (!devicePath) {
-      return NextResponse.json(
-        {
-          success: false,
-          error: 'Caminho do dispositivo é obrigatório',
-        },
-        { status: 400 }
-      );
-    }
-
-    // TODO: Implementar lógica de conexão real
-    // Por enquanto, apenas simular uma resposta de sucesso
-    return NextResponse.json({
-      success: true,
-      message: `Conectado ao dispositivo ${devicePath}`,
-      devicePath,
-      status: 'connected',
-    });
-  } catch (error) {
-    console.error('Erro na API de conexão serial:', error);
-
-    return NextResponse.json(
-      {
-        success: false,
-        error: 'Falha ao conectar ao dispositivo',
-      },
-      { status: 500 }
-    );
-  }
-}
