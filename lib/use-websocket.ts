@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, useCallback } from 'react';
 
-export interface WebSocketMessage<T = any> {
+export interface WebSocketMessage<T = unknown> {
   type:
     | 'serial_data'
     | 'connection_status'
@@ -17,7 +17,7 @@ export interface WebSocketMessage<T = any> {
 export interface UseWebSocketOptions {
   url: string;
   clientId?: string;
-  onMessage?: (message: WebSocketMessage) => void;
+  onMessage?: (message: WebSocketMessage<unknown>) => void;
   onOpen?: () => void;
   onClose?: () => void;
   onError?: (error: Event) => void;
@@ -54,7 +54,7 @@ export function useWebSocket({
       wsRef.current = new WebSocket(url);
 
       wsRef.current.onopen = () => {
-        console.log('WebSocket conectado');
+        console.info('WebSocket conectado');
         setIsConnected(true);
         setConnectionStatus('connected');
         reconnectAttemptsRef.current = 0;
@@ -63,7 +63,7 @@ export function useWebSocket({
 
       wsRef.current.onmessage = event => {
         try {
-          const message: WebSocketMessage = JSON.parse(event.data);
+          const message: WebSocketMessage<unknown> = JSON.parse(event.data);
           onMessage?.(message);
         } catch (error) {
           console.error('Erro ao processar mensagem WebSocket:', error);
@@ -71,7 +71,7 @@ export function useWebSocket({
       };
 
       wsRef.current.onclose = event => {
-        console.log('WebSocket desconectado:', event.code, event.reason);
+        console.info('WebSocket desconectado:', event.code, event.reason);
         setIsConnected(false);
         setConnectionStatus('disconnected');
         wsRef.current = null;
@@ -83,7 +83,7 @@ export function useWebSocket({
           reconnectAttemptsRef.current < maxReconnectAttempts
         ) {
           reconnectAttemptsRef.current++;
-          console.log(
+          console.info(
             `Tentativa de reconexão ${reconnectAttemptsRef.current}/${maxReconnectAttempts}`
           );
 

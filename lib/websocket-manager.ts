@@ -5,7 +5,7 @@ import { EventEmitter } from 'events';
 import { WebSocket } from 'ws';
 
 // Interface para mensagens WebSocket
-export interface WebSocketMessage<T = any> {
+export interface WebSocketMessage<T = unknown> {
   type:
     | 'serial_data'
     | 'connection_status'
@@ -138,7 +138,7 @@ class WebSocketManager extends EventEmitter {
    * Envia dados seriais para todos os clientes conectados à porta
    */
   public broadcastSerialData(portPath: string, serialData: SerialData): void {
-    const message: WebSocketMessage = {
+    const message: WebSocketMessage<unknown> = {
       type: 'serial_data',
       data: serialData,
       timestamp: Date.now(),
@@ -159,7 +159,7 @@ class WebSocketManager extends EventEmitter {
     portPath: string,
     status: 'connected' | 'disconnected' | 'error'
   ): void {
-    const message: WebSocketMessage = {
+    const message: WebSocketMessage<unknown> = {
       type: 'connection_status',
       data: { portPath, status },
       timestamp: Date.now(),
@@ -181,7 +181,7 @@ class WebSocketManager extends EventEmitter {
     portPath: string,
     response: string
   ): void {
-    const message: WebSocketMessage = {
+    const message: WebSocketMessage<unknown> = {
       type: 'command_response',
       data: { response, portPath },
       timestamp: Date.now(),
@@ -194,7 +194,10 @@ class WebSocketManager extends EventEmitter {
   /**
    * Envia mensagem para um cliente específico
    */
-  private sendToClient(clientId: string, message: WebSocketMessage): void {
+  private sendToClient(
+    clientId: string,
+    message: WebSocketMessage<unknown>
+  ): void {
     const connection = this.clients.get(clientId);
     if (connection && connection.ws.readyState === WebSocket.OPEN) {
       try {

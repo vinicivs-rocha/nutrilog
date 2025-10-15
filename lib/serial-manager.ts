@@ -14,7 +14,7 @@ interface ISerialPort {
   isOpen: boolean;
   write(data: string, callback?: (error?: Error | null) => void): boolean;
   close(): Promise<void> | void;
-  on(event: string, listener: (...args: any[]) => void): this;
+  on<T>(event: string, listener: (...args: T[]) => void): this;
 }
 
 // Interface para conexão serial com dados
@@ -115,7 +115,6 @@ class SerialManager {
       });
 
       port.on('close', () => {
-        console.log(`Porta ${portPath} fechada`);
         const connection = this.connections.get(portPath);
         if (connection) {
           connection.isConnected = false;
@@ -125,7 +124,6 @@ class SerialManager {
       // Aguardar abertura da porta
       await new Promise<void>((resolve, reject) => {
         port.on('open', () => {
-          console.log(`Porta ${portPath} aberta com sucesso`);
           resolve();
         });
 
@@ -190,7 +188,6 @@ class SerialManager {
       // Notificar via WebSocket que a porta foi desconectada
       websocketManager.broadcastConnectionStatus(portPath, 'disconnected');
 
-      console.log(`Porta ${portPath} desconectada`);
       return true;
     } catch (error) {
       console.error(`Erro ao desconectar da porta ${portPath}:`, error);
@@ -244,7 +241,6 @@ class SerialManager {
         });
       }
 
-      console.log(`Dados enviados para ${portPath}: ${data}`);
       return true;
     } catch (error) {
       console.error(`Erro ao enviar dados para ${portPath}:`, error);

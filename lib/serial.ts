@@ -118,11 +118,9 @@ export async function listSerialPorts(): Promise<SerialDevice[]> {
     const { MOCK_PORTS } = await import('./mock-arduino');
 
     const ports = await SerialPort.list();
-    console.log('Total de portas encontradas:', ports.length);
 
     // Filtrar apenas portas CDC e USB-UART
     const filteredPorts = ports.filter(isCDCOrUSBUART);
-    console.log('Portas CDC/USB-UART filtradas:', filteredPorts.length);
 
     // Adicionar portas mock para desenvolvimento
     const mockPorts = MOCK_PORTS.map(mock => ({
@@ -148,7 +146,6 @@ export async function listSerialPorts(): Promise<SerialDevice[]> {
       ...mockPorts,
     ];
 
-    console.log('Portas totais (incluindo mock):', allPorts.length);
     return allPorts;
   } catch (error) {
     console.error('Erro ao listar portas seriais:', error);

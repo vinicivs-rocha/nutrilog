@@ -49,6 +49,7 @@ export function isTokenExpired(token: string): boolean {
     const now = Math.floor(Date.now() / 1000);
     return decoded.exp < now;
   } catch (error) {
+    console.error('Erro ao verificar se token está expirado:', error);
     return true;
   }
 }
@@ -66,6 +67,7 @@ export function getTokenTimeRemaining(token: string): number {
     const now = Math.floor(Date.now() / 1000);
     return Math.max(0, decoded.exp - now);
   } catch (error) {
+    console.error('Erro ao obter tempo restante até expiração:', error);
     return 0;
   }
 }

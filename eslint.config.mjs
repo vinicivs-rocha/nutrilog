@@ -43,7 +43,7 @@ const eslintConfig = [
       'react/prop-types': 'off',
 
       // General rules
-      'no-console': 'warn',
+      'no-console': ['warn', { allow: ['warn', 'error', 'info'] }],
       'no-debugger': 'error',
       'prefer-const': 'error',
       'no-var': 'error',

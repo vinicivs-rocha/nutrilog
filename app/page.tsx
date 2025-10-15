@@ -89,17 +89,17 @@ export default function Home() {
         break;
 
       default:
-        console.log('Mensagem WebSocket não tratada:', message);
+        console.warn('Mensagem WebSocket não tratada:', message);
     }
   }, []);
 
   const handleWebSocketOpen = useCallback(() => {
-    console.log('WebSocket conectado');
+    console.info('WebSocket conectado');
     setSuccess('Conexão em tempo real estabelecida');
   }, []);
 
   const handleWebSocketClose = useCallback(() => {
-    console.log('WebSocket desconectado');
+    console.info('WebSocket desconectado');
     setError('Conexão em tempo real perdida');
   }, []);
 

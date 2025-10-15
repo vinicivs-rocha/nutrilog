@@ -9,13 +9,10 @@ let wss: WebSocketServer | null = null;
 
 export function initializeWebSocketServer() {
   if (wss) {
-    console.log('Servidor WebSocket já está rodando');
     return;
   }
 
   try {
-    console.log('Tentando criar servidor WebSocket na porta 8080...');
-    // Criar servidor WebSocket
     wss = new WebSocketServer({
       port: 8080,
       perMessageDeflate: false,
@@ -25,7 +22,6 @@ export function initializeWebSocketServer() {
     websocketManager.on(
       'send_command',
       async ({ clientId, portPath, command }) => {
-        console.log('send_command', clientId, portPath, command);
         await serialManager.sendCommandViaWebSocket(
           portPath,
           command,
@@ -56,7 +52,7 @@ export function initializeWebSocketServer() {
     });
 
     wss.on('close', () => {
-      console.log('Servidor WebSocket parado');
+      console.info('Servidor WebSocket parado');
     });
   } catch (error) {
     console.error('Erro ao iniciar servidor WebSocket:', error);
@@ -70,7 +66,6 @@ export function stopWebSocketServer() {
     wss.close();
     wss = null;
     websocketManager.cleanup();
-    console.log('Servidor WebSocket parado');
   }
 }
 
