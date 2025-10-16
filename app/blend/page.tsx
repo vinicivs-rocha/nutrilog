@@ -32,9 +32,7 @@ export default function BlendPage() {
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   const [websocketUrl] = useState<string>('ws://localhost:8080');
-  const [clientId, setClientId] = useState<string>(
-    () => `client_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`
-  );
+  const [clientId, setClientId] = useState<string | null>(null);
   const [wsServerStatus, setWsServerStatus] = useState<
     'checking' | 'running' | 'error'
   >('checking');
@@ -124,7 +122,7 @@ export default function BlendPage() {
   const { isConnected: wsConnected, sendCommand: wsSendCommand } = useWebSocket(
     {
       url: websocketUrl,
-      clientId,
+      clientId: clientId || undefined,
       onMessage: handleWebSocketMessage,
       onOpen: handleWebSocketOpen,
       onClose: handleWebSocketClose,
@@ -227,7 +225,12 @@ export default function BlendPage() {
   }, []);
 
   const connectToDevice = useCallback(async () => {
-    if (!connectedDevice) return;
+    if (
+      !connectedDevice ||
+      deviceConnectionStatus !== 'disconnected' ||
+      !clientId
+    )
+      return;
 
     setDeviceConnectionStatus('connecting');
     setError(null);
@@ -259,7 +262,7 @@ export default function BlendPage() {
       setDeviceConnectionStatus('error');
       setError(`Erro de conexão ao conectar ao dispositivo: ${error}`);
     }
-  }, [connectedDevice, clientId, serialConfig]);
+  }, [connectedDevice, clientId, serialConfig, deviceConnectionStatus]);
 
   // Verificar se há um dispositivo conectado ao carregar a página
   useEffect(() => {

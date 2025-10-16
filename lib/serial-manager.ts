@@ -80,6 +80,7 @@ class SerialManager {
 
       // Configurar listeners de dados
       port.on('data', (data: Buffer) => {
+        console.log(portPath, config.baudRate);
         const serialData: SerialData = {
           data: data.toString(),
           timestamp: Date.now(),
