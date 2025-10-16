@@ -44,54 +44,72 @@ export default function Home() {
   );
 
   // WebSocket handlers
-  const handleWebSocketMessage = useCallback((message: WebSocketMessage) => {
-    switch (message.type) {
-      case 'serial_data':
-        if (message.data?.data) {
-          setReceivedData(prev => [...prev.slice(-9), message.data.data]);
-        }
-        break;
+  const handleWebSocketMessage = useCallback(
+    (
+      message: WebSocketMessage<{
+        data: string;
+        status: 'disconnected' | 'connected';
+        clientId: string;
+        response: string;
+        error: string;
+        pong: boolean;
+      }>
+    ) => {
+      switch (message.type) {
+        case 'serial_data':
+          if (message.data?.data) {
+            setReceivedData(prev => [
+              ...prev.slice(-9),
+              message.data?.data ?? '',
+            ]);
+          }
+          break;
 
-      case 'connection_status':
-        if (message.data?.status === 'disconnected') {
-          setConnectedDevice(null);
-          setDevices(prev =>
-            prev.map(device =>
-              device.path === message.portPath
-                ? { ...device, status: 'disconnected' }
-                : device
-            )
+        case 'connection_status':
+          if (message.data?.status === 'disconnected') {
+            setConnectedDevice(null);
+            setDevices(prev =>
+              prev.map(device =>
+                device.path === message.portPath
+                  ? { ...device, status: 'disconnected' }
+                  : device
+              )
+            );
+            setError('Conexão com a porta serial foi perdida');
+          } else if (message.data?.status === 'connected') {
+            setConnectedDevice(null);
+            setDevices(prev =>
+              prev.map(device =>
+                device.path === message.portPath
+                  ? { ...device, status: 'connected' }
+                  : device
+              )
+            );
+            setClientId(message.data?.clientId);
+          }
+          break;
+
+        case 'command_response':
+          if (message.data?.response) {
+            setReceivedData(prev => [
+              ...prev.slice(-9),
+              message.data?.response ?? '',
+            ]);
+          }
+          break;
+
+        case 'error':
+          setError(
+            `Erro na porta serial: ${message.data?.error || 'Erro desconhecido'}`
           );
-          setError('Conexão com a porta serial foi perdida');
-        } else if (message.data?.status === 'connected') {
-          setConnectedDevice(null);
-          setDevices(prev =>
-            prev.map(device =>
-              device.path === message.portPath
-                ? { ...device, status: 'connected' }
-                : device
-            )
-          );
-          setClientId(message.data?.clientId);
-        }
-        break;
+          break;
 
-      case 'command_response':
-        if (message.data?.response) {
-          setReceivedData(prev => [...prev.slice(-9), message.data.response]);
-        }
-        break;
-
-      case 'error':
-        setError(
-          `Erro na porta serial: ${message.data?.error || 'Erro desconhecido'}`
-        );
-        break;
-
-      default:
-        console.warn('Mensagem WebSocket não tratada:', message);
-    }
-  }, []);
+        default:
+          console.warn('Mensagem WebSocket não tratada:', message);
+      }
+    },
+    []
+  );
 
   const handleWebSocketOpen = useCallback(() => {
     console.info('WebSocket conectado');

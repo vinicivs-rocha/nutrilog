@@ -14,10 +14,10 @@ export interface WebSocketMessage<T = unknown> {
   portPath?: string;
 }
 
-export interface UseWebSocketOptions {
+export interface UseWebSocketOptions<T = unknown> {
   url: string;
   clientId?: string;
-  onMessage?: (message: WebSocketMessage<unknown>) => void;
+  onMessage?: (message: WebSocketMessage<T>) => void;
   onOpen?: () => void;
   onClose?: () => void;
   onError?: (error: Event) => void;
@@ -25,7 +25,7 @@ export interface UseWebSocketOptions {
   maxReconnectAttempts?: number;
 }
 
-export function useWebSocket({
+export function useWebSocket<T = unknown>({
   url,
   clientId,
   onMessage,
@@ -34,7 +34,7 @@ export function useWebSocket({
   onError,
   reconnectInterval = 3000,
   maxReconnectAttempts = 5,
-}: UseWebSocketOptions) {
+}: UseWebSocketOptions<T>) {
   const [isConnected, setIsConnected] = useState(false);
   const [connectionStatus, setConnectionStatus] = useState<
     'connecting' | 'connected' | 'disconnected' | 'error'
@@ -64,7 +64,7 @@ export function useWebSocket({
       wsRef.current.onmessage = event => {
         try {
           const message: WebSocketMessage<unknown> = JSON.parse(event.data);
-          onMessage?.(message);
+          onMessage?.(message as WebSocketMessage<T>);
         } catch (error) {
           console.error('Erro ao processar mensagem WebSocket:', error);
         }
