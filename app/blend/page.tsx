@@ -15,8 +15,10 @@ import {
   Wifi,
   WifiOff,
   RefreshCw,
+  Settings,
 } from 'lucide-react';
 import { SerialDevice } from '@/types/device';
+import { SerialConfig, DEFAULT_SERIAL_CONFIG } from '@/types/serial';
 import { useWebSocket, WebSocketMessage } from '@/lib/use-websocket';
 
 export default function BlendPage() {
@@ -39,6 +41,9 @@ export default function BlendPage() {
   const [deviceConnectionStatus, setDeviceConnectionStatus] = useState<
     'disconnected' | 'connecting' | 'connected' | 'error'
   >('disconnected');
+  const [serialConfig, setSerialConfig] = useState<SerialConfig>(
+    DEFAULT_SERIAL_CONFIG
+  );
 
   // WebSocket handlers
   const handleWebSocketMessage = useCallback(
@@ -237,6 +242,7 @@ export default function BlendPage() {
         body: JSON.stringify({
           devicePath: connectedDevice,
           clientId,
+          config: serialConfig,
         }),
       });
 
@@ -253,7 +259,7 @@ export default function BlendPage() {
       setDeviceConnectionStatus('error');
       setError(`Erro de conexão ao conectar ao dispositivo: ${error}`);
     }
-  }, [connectedDevice, clientId]);
+  }, [connectedDevice, clientId, serialConfig]);
 
   // Verificar se há um dispositivo conectado ao carregar a página
   useEffect(() => {
@@ -421,6 +427,119 @@ export default function BlendPage() {
                 <p className="text-sm text-red-800">
                   Erro ao conectar ao dispositivo. Verifique se o dispositivo
                   está conectado e tente novamente.
+                </p>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+
+        {/* Configurações de Porta Serial */}
+        <Card className="mb-6">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <Settings className="w-5 h-5" />
+              Configurações da Porta Serial
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">
+                  Baud Rate
+                </label>
+                <select
+                  value={serialConfig.baudRate}
+                  onChange={e =>
+                    setSerialConfig(prev => ({
+                      ...prev,
+                      baudRate: parseInt(e.target.value),
+                    }))
+                  }
+                  className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  disabled={deviceConnectionStatus === 'connected'}
+                >
+                  <option value={9600}>9600</option>
+                  <option value={19200}>19200</option>
+                  <option value={38400}>38400</option>
+                  <option value={57600}>57600</option>
+                  <option value={115200}>115200</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">
+                  Data Bits
+                </label>
+                <select
+                  value={serialConfig.dataBits}
+                  onChange={e =>
+                    setSerialConfig(prev => ({
+                      ...prev,
+                      dataBits: parseInt(e.target.value) as 5 | 6 | 7 | 8,
+                    }))
+                  }
+                  className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  disabled={deviceConnectionStatus === 'connected'}
+                >
+                  <option value={8}>8</option>
+                  <option value={7}>7</option>
+                  <option value={6}>6</option>
+                  <option value={5}>5</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">
+                  Stop Bits
+                </label>
+                <select
+                  value={serialConfig.stopBits}
+                  onChange={e =>
+                    setSerialConfig(prev => ({
+                      ...prev,
+                      stopBits: parseInt(e.target.value) as 1 | 2,
+                    }))
+                  }
+                  className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  disabled={deviceConnectionStatus === 'connected'}
+                >
+                  <option value={1}>1</option>
+                  <option value={2}>2</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">
+                  Parity
+                </label>
+                <select
+                  value={serialConfig.parity}
+                  onChange={e =>
+                    setSerialConfig(prev => ({
+                      ...prev,
+                      parity: e.target.value as
+                        | 'none'
+                        | 'even'
+                        | 'odd'
+                        | 'mark'
+                        | 'space',
+                    }))
+                  }
+                  className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  disabled={deviceConnectionStatus === 'connected'}
+                >
+                  <option value="none">None</option>
+                  <option value="even">Even</option>
+                  <option value="odd">Odd</option>
+                  <option value="mark">Mark</option>
+                  <option value="space">Space</option>
+                </select>
+              </div>
+            </div>
+            {deviceConnectionStatus === 'connected' && (
+              <div className="mt-3 p-3 bg-blue-50 border border-blue-200 rounded-md">
+                <p className="text-sm text-blue-800">
+                  <AlertCircle className="w-4 h-4 inline mr-1" />
+                  As configurações da porta serial não podem ser alteradas
+                  enquanto o dispositivo estiver conectado. Desconecte o
+                  dispositivo para modificar as configurações.
                 </p>
               </div>
             )}

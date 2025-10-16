@@ -19,20 +19,15 @@ import {
   AlertCircle,
   Cpu,
   Usb,
-  Settings,
   TestTube,
 } from 'lucide-react';
 import { SerialDevice, getDeviceType } from '@/types/device';
-import { SerialConfig, DEFAULT_SERIAL_CONFIG } from '@/types/serial';
 
 export default function Home() {
   const router = useRouter();
   const [devices, setDevices] = useState<SerialDevice[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [serialConfig, setSerialConfig] = useState<SerialConfig>(
-    DEFAULT_SERIAL_CONFIG
-  );
   const [wsServerStatus, setWsServerStatus] = useState<
     'checking' | 'running' | 'error'
   >('checking');
@@ -230,105 +225,6 @@ export default function Home() {
             <AlertDescription>{error}</AlertDescription>
           </Alert>
         )}
-
-        {/* Configurações de Porta Serial */}
-        <Card className="mb-6">
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Settings className="w-5 h-5" />
-              Configurações da Porta Serial
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
-                  Baud Rate
-                </label>
-                <select
-                  value={serialConfig.baudRate}
-                  onChange={e =>
-                    setSerialConfig(prev => ({
-                      ...prev,
-                      baudRate: parseInt(e.target.value),
-                    }))
-                  }
-                  className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
-                >
-                  <option value={9600}>9600</option>
-                  <option value={19200}>19200</option>
-                  <option value={38400}>38400</option>
-                  <option value={57600}>57600</option>
-                  <option value={115200}>115200</option>
-                </select>
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
-                  Data Bits
-                </label>
-                <select
-                  value={serialConfig.dataBits}
-                  onChange={e =>
-                    setSerialConfig(prev => ({
-                      ...prev,
-                      dataBits: parseInt(e.target.value) as 5 | 6 | 7 | 8,
-                    }))
-                  }
-                  className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
-                >
-                  <option value={8}>8</option>
-                  <option value={7}>7</option>
-                  <option value={6}>6</option>
-                  <option value={5}>5</option>
-                </select>
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
-                  Stop Bits
-                </label>
-                <select
-                  value={serialConfig.stopBits}
-                  onChange={e =>
-                    setSerialConfig(prev => ({
-                      ...prev,
-                      stopBits: parseInt(e.target.value) as 1 | 2,
-                    }))
-                  }
-                  className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
-                >
-                  <option value={1}>1</option>
-                  <option value={2}>2</option>
-                </select>
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
-                  Parity
-                </label>
-                <select
-                  value={serialConfig.parity}
-                  onChange={e =>
-                    setSerialConfig(prev => ({
-                      ...prev,
-                      parity: e.target.value as
-                        | 'none'
-                        | 'even'
-                        | 'odd'
-                        | 'mark'
-                        | 'space',
-                    }))
-                  }
-                  className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
-                >
-                  <option value="none">None</option>
-                  <option value="even">Even</option>
-                  <option value="odd">Odd</option>
-                  <option value="mark">Mark</option>
-                  <option value="space">Space</option>
-                </select>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
 
         {/* Lista de Dispositivos */}
         <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
