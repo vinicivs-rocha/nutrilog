@@ -66,7 +66,10 @@ export default function BlendPage() {
           break;
 
         case 'connection_status':
-          if (message.data?.status === 'disconnected') {
+          if (
+            message.data?.status === 'disconnected' &&
+            deviceConnectionStatus === 'connected'
+          ) {
             setError('Conexão com a porta serial foi perdida');
             setSuccess(null);
           } else if (message.data?.status === 'connected') {
@@ -96,7 +99,7 @@ export default function BlendPage() {
           console.warn('Mensagem WebSocket não tratada:', message);
       }
     },
-    []
+    [deviceConnectionStatus]
   );
 
   const handleWebSocketOpen = useCallback(() => {
@@ -195,8 +198,7 @@ export default function BlendPage() {
         setSuccess(data.message);
         setConnectedDevice(null);
         setReceivedData([]);
-        // Navegar de volta para a página principal
-        router.push('/');
+        setDeviceConnectionStatus('disconnected');
       } else {
         setError(data.error || 'Erro ao desconectar do dispositivo');
       }
@@ -267,20 +269,24 @@ export default function BlendPage() {
   // Verificar se há um dispositivo conectado ao carregar a página
   useEffect(() => {
     if (!connectedDevice) {
-      router.push('/');
       return;
     }
 
     // Inicializar a página: verificar WebSocket e conectar ao dispositivo
     const initializePage = async () => {
       const wsRunning = await checkWebSocketServerStatus();
-      if (wsRunning) {
+      if (wsRunning && deviceConnectionStatus === 'disconnected') {
         await connectToDevice();
       }
     };
 
     initializePage();
-  }, [connectedDevice, router, checkWebSocketServerStatus, connectToDevice]);
+  }, [
+    connectedDevice,
+    checkWebSocketServerStatus,
+    connectToDevice,
+    deviceConnectionStatus,
+  ]);
 
   return (
     <div className="min-h-screen bg-gray-50">
@@ -412,7 +418,8 @@ export default function BlendPage() {
                   onClick={connectToDevice}
                   disabled={
                     deviceConnectionStatus === 'connecting' ||
-                    wsServerStatus !== 'running'
+                    wsServerStatus !== 'running' ||
+                    !connectedDevice
                   }
                 >
                   <RefreshCw
@@ -431,6 +438,27 @@ export default function BlendPage() {
                   Erro ao conectar ao dispositivo. Verifique se o dispositivo
                   está conectado e tente novamente.
                 </p>
+              </div>
+            )}
+            {deviceConnectionStatus === 'disconnected' && !connectedDevice && (
+              <div className="mt-3 p-3 bg-blue-50 border border-blue-200 rounded-md">
+                <div className="flex items-center justify-between">
+                  <p className="text-sm text-blue-800">
+                    Dispositivo desconectado. Clique em "Conectar" para
+                    estabelecer a conexão.
+                  </p>
+                  <Button
+                    onClick={() => {
+                      setConnectedDevice(devicePath);
+                      connectToDevice();
+                    }}
+                    size="sm"
+                    disabled={wsServerStatus !== 'running' || !clientId}
+                  >
+                    <Wifi className="w-4 h-4 mr-1" />
+                    Conectar
+                  </Button>
+                </div>
               </div>
             )}
           </CardContent>
@@ -459,7 +487,10 @@ export default function BlendPage() {
                     }))
                   }
                   className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  disabled={deviceConnectionStatus === 'connected'}
+                  disabled={
+                    deviceConnectionStatus === 'connected' ||
+                    deviceConnectionStatus === 'connecting'
+                  }
                 >
                   <option value={9600}>9600</option>
                   <option value={19200}>19200</option>
@@ -481,7 +512,10 @@ export default function BlendPage() {
                     }))
                   }
                   className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  disabled={deviceConnectionStatus === 'connected'}
+                  disabled={
+                    deviceConnectionStatus === 'connected' ||
+                    deviceConnectionStatus === 'connecting'
+                  }
                 >
                   <option value={8}>8</option>
                   <option value={7}>7</option>
@@ -502,7 +536,10 @@ export default function BlendPage() {
                     }))
                   }
                   className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  disabled={deviceConnectionStatus === 'connected'}
+                  disabled={
+                    deviceConnectionStatus === 'connected' ||
+                    deviceConnectionStatus === 'connecting'
+                  }
                 >
                   <option value={1}>1</option>
                   <option value={2}>2</option>
@@ -526,7 +563,10 @@ export default function BlendPage() {
                     }))
                   }
                   className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  disabled={deviceConnectionStatus === 'connected'}
+                  disabled={
+                    deviceConnectionStatus === 'connected' ||
+                    deviceConnectionStatus === 'connecting'
+                  }
                 >
                   <option value="none">None</option>
                   <option value="even">Even</option>
@@ -543,6 +583,15 @@ export default function BlendPage() {
                   As configurações da porta serial não podem ser alteradas
                   enquanto o dispositivo estiver conectado. Desconecte o
                   dispositivo para modificar as configurações.
+                </p>
+              </div>
+            )}
+            {deviceConnectionStatus === 'disconnected' && !connectedDevice && (
+              <div className="mt-3 p-3 bg-green-50 border border-green-200 rounded-md">
+                <p className="text-sm text-green-800">
+                  <Settings className="w-4 h-4 inline mr-1" />
+                  As configurações podem ser alteradas. Clique em "Conectar"
+                  para aplicar as novas configurações.
                 </p>
               </div>
             )}
@@ -723,16 +772,27 @@ export default function BlendPage() {
                 </div>
               </div>
 
-              {/* Botão de Desconectar */}
+              {/* Botões de Controle */}
               <div className="mt-6 pt-6 border-t border-gray-200">
-                <Button
-                  onClick={disconnectFromDevice}
-                  variant="destructive"
-                  className="w-full"
-                >
-                  <Wifi className="w-4 h-4 mr-2" />
-                  Desconectar e Voltar
-                </Button>
+                <div className="flex gap-3">
+                  <Button
+                    onClick={disconnectFromDevice}
+                    variant="destructive"
+                    className="flex-1"
+                    disabled={deviceConnectionStatus !== 'connected'}
+                  >
+                    <WifiOff className="w-4 h-4 mr-2" />
+                    Desconectar
+                  </Button>
+                  <Button
+                    onClick={() => router.push('/')}
+                    variant="outline"
+                    className="flex-1"
+                  >
+                    <ArrowLeft className="w-4 h-4 mr-2" />
+                    Voltar
+                  </Button>
+                </div>
               </div>
             </CardContent>
           </Card>
