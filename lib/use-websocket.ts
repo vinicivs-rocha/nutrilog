@@ -43,14 +43,24 @@ export function useWebSocket<T = unknown>({
   const reconnectTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const reconnectAttemptsRef = useRef(0);
   const shouldReconnectRef = useRef(true);
+  const lastUrlRef = useRef<string | null>(null);
 
   const connect = useCallback(() => {
     if (wsRef.current?.readyState === WebSocket.OPEN) {
+      console.info('WebSocket já está conectado, ignorando nova conexão');
       return;
+    }
+
+    // Fechar conexão existente se houver
+    if (wsRef.current) {
+      console.info('Fechando conexão WebSocket existente antes de criar nova');
+      wsRef.current.close();
+      wsRef.current = null;
     }
 
     try {
       setConnectionStatus('connecting');
+      console.info('Criando nova conexão WebSocket para:', url);
       wsRef.current = new WebSocket(url);
 
       wsRef.current.onopen = () => {
@@ -80,8 +90,11 @@ export function useWebSocket<T = unknown>({
         // Tentar reconectar se necessário
         if (
           shouldReconnectRef.current &&
-          reconnectAttemptsRef.current < maxReconnectAttempts
+          reconnectAttemptsRef.current < maxReconnectAttempts &&
+          url &&
+          (lastUrlRef.current !== url || !wsRef.current)
         ) {
+          lastUrlRef.current = url;
           reconnectAttemptsRef.current++;
           console.info(
             `Tentativa de reconexão ${reconnectAttemptsRef.current}/${maxReconnectAttempts}`
@@ -120,7 +133,7 @@ export function useWebSocket<T = unknown>({
       reconnectTimeoutRef.current = null;
     }
 
-    if (wsRef.current) {
+    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
       wsRef.current.close();
       wsRef.current = null;
     }
@@ -162,14 +175,18 @@ export function useWebSocket<T = unknown>({
     // Conectar sempre que o hook é montado, mesmo sem URL específica
     // A URL será definida dinamicamente quando necessário
     shouldReconnectRef.current = true;
-    if (url) {
+
+    // Só conectar se a URL mudou ou se não há conexão ativa
+    if (url && (lastUrlRef.current !== url || !wsRef.current)) {
+      lastUrlRef.current = url;
       connect();
     }
 
     return () => {
       disconnect();
     };
-  }, [connect, disconnect, url]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [url]); // Removido connect e disconnect das dependências para evitar loops
 
   // Cleanup ao desmontar
   useEffect(() => {

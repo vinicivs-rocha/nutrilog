@@ -1,6 +1,7 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect } from 'react';
+import { useRouter } from 'next/navigation';
 import {
   Card,
   CardContent,
@@ -19,126 +20,40 @@ import {
   Cpu,
   Usb,
   Settings,
-  Send,
   TestTube,
-  Radio,
 } from 'lucide-react';
-import { SerialDevice, DeviceWithStatus, getDeviceType } from '@/types/device';
+import { SerialDevice, getDeviceType } from '@/types/device';
 import { SerialConfig, DEFAULT_SERIAL_CONFIG } from '@/types/serial';
-import { useWebSocket, WebSocketMessage } from '@/lib/use-websocket';
 
 export default function Home() {
-  const [devices, setDevices] = useState<DeviceWithStatus[]>([]);
+  const router = useRouter();
+  const [devices, setDevices] = useState<SerialDevice[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [success, setSuccess] = useState<string | null>(null);
-  const [connectedDevice, setConnectedDevice] = useState<string | null>(null);
   const [serialConfig, setSerialConfig] = useState<SerialConfig>(
     DEFAULT_SERIAL_CONFIG
   );
-  const [sendData, setSendData] = useState('');
-  const [receivedData, setReceivedData] = useState<string[]>([]);
-  const [websocketUrl] = useState<string>('ws://localhost:8080');
-  const [clientId, setClientId] = useState<string>(
-    () => `client_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`
-  );
+  const [wsServerStatus, setWsServerStatus] = useState<
+    'checking' | 'running' | 'error'
+  >('checking');
 
-  // WebSocket handlers
-  const handleWebSocketMessage = useCallback(
-    (
-      message: WebSocketMessage<{
-        data: string;
-        status: 'disconnected' | 'connected';
-        clientId: string;
-        response: string;
-        error: string;
-        pong: boolean;
-      }>
-    ) => {
-      switch (message.type) {
-        case 'serial_data':
-          if (message.data?.data) {
-            setReceivedData(prev => [
-              ...prev.slice(-9),
-              message.data?.data ?? '',
-            ]);
-          }
-          break;
-
-        case 'connection_status':
-          if (message.data?.status === 'disconnected') {
-            setConnectedDevice(null);
-            setDevices(prev =>
-              prev.map(device =>
-                device.path === message.portPath
-                  ? { ...device, status: 'disconnected' }
-                  : device
-              )
-            );
-            setError('Conexão com a porta serial foi perdida');
-          } else if (message.data?.status === 'connected') {
-            setConnectedDevice(null);
-            setDevices(prev =>
-              prev.map(device =>
-                device.path === message.portPath
-                  ? { ...device, status: 'connected' }
-                  : device
-              )
-            );
-            setClientId(message.data?.clientId);
-          }
-          break;
-
-        case 'command_response':
-          if (message.data?.response) {
-            setReceivedData(prev => [
-              ...prev.slice(-9),
-              message.data?.response ?? '',
-            ]);
-          }
-          break;
-
-        case 'error':
-          setError(
-            `Erro na porta serial: ${message.data?.error || 'Erro desconhecido'}`
-          );
-          break;
-
-        default:
-          console.warn('Mensagem WebSocket não tratada:', message);
+  const checkWebSocketServerStatus = async () => {
+    try {
+      const response = await fetch('/api/websocket');
+      const data = await response.json();
+      if (data.status === 'running') {
+        setWsServerStatus('running');
+        return true;
+      } else {
+        setWsServerStatus('error');
+        return false;
       }
-    },
-    []
-  );
-
-  const handleWebSocketOpen = useCallback(() => {
-    console.info('WebSocket conectado');
-    setSuccess('Conexão em tempo real estabelecida');
-  }, []);
-
-  const handleWebSocketClose = useCallback(() => {
-    console.info('WebSocket desconectado');
-    setError('Conexão em tempo real perdida');
-  }, []);
-
-  const handleWebSocketError = useCallback((error: Event) => {
-    console.error('Erro no WebSocket:', error);
-    setError('Erro na conexão em tempo real');
-  }, []);
-
-  // WebSocket hook
-  const { isConnected: wsConnected, sendCommand: wsSendCommand } = useWebSocket(
-    {
-      url: websocketUrl,
-      clientId,
-      onMessage: handleWebSocketMessage,
-      onOpen: handleWebSocketOpen,
-      onClose: handleWebSocketClose,
-      onError: handleWebSocketError,
-      reconnectInterval: 3000,
-      maxReconnectAttempts: 5,
+    } catch (error) {
+      console.error('Erro ao verificar status do WebSocket:', error);
+      setWsServerStatus('error');
+      return false;
     }
-  );
+  };
 
   const fetchDevices = async () => {
     setLoading(true);
@@ -149,11 +64,7 @@ export default function Home() {
       const data = await response.json();
 
       if (data.success) {
-        const devicesWithStatus = data.devices.map((device: SerialDevice) => ({
-          ...device,
-          status: 'disconnected' as const,
-        }));
-        setDevices(devicesWithStatus);
+        setDevices(data.devices);
       } else {
         setError(data.error || 'Erro ao carregar dispositivos');
       }
@@ -164,149 +75,17 @@ export default function Home() {
     }
   };
 
-  const connectToDevice = async (devicePath: string) => {
-    setError(null);
-    setSuccess(null);
-
-    // Atualizar status para connecting
-    setDevices(prev =>
-      prev.map(device =>
-        device.path === devicePath
-          ? { ...device, status: 'connecting' }
-          : device
-      )
-    );
-
-    try {
-      const response = await fetch('/api/serial/connect', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          devicePath,
-          config: serialConfig,
-          clientId,
-        }),
-      });
-
-      const data = await response.json();
-
-      if (data.success) {
-        setSuccess(data.message);
-        setConnectedDevice(devicePath);
-        setDevices(prev =>
-          prev.map(device =>
-            device.path === devicePath
-              ? { ...device, status: 'connected' }
-              : device
-          )
-        );
-        // Limpar dados recebidos anteriores
-        setReceivedData([]);
-      } else {
-        setError(data.error || 'Erro ao conectar ao dispositivo');
-        setDevices(prev =>
-          prev.map(device =>
-            device.path === devicePath ? { ...device, status: 'error' } : device
-          )
-        );
-      }
-    } catch (error: unknown) {
-      setError(`Erro de conexão ao conectar ao dispositivo: ${error}`);
-      setDevices(prev =>
-        prev.map(device =>
-          device.path === devicePath ? { ...device, status: 'error' } : device
-        )
+  const navigateToBlend = (devicePath: string) => {
+    // Verificar se o servidor WebSocket está rodando primeiro
+    if (wsServerStatus !== 'running') {
+      setError(
+        'Servidor WebSocket não está rodando. Verifique se o servidor está iniciado na porta 8080.'
       );
-    }
-  };
-
-  const disconnectFromDevice = async () => {
-    if (!connectedDevice) return;
-
-    setError(null);
-    setSuccess(null);
-
-    try {
-      const response = await fetch('/api/serial/disconnect', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          clientId,
-        }),
-      });
-
-      const data = await response.json();
-
-      if (data.success) {
-        setSuccess(data.message);
-        setConnectedDevice(null);
-        setDevices(prev =>
-          prev.map(device =>
-            device.path === connectedDevice
-              ? { ...device, status: 'disconnected' }
-              : device
-          )
-        );
-        setReceivedData([]);
-      } else {
-        setError(data.error || 'Erro ao desconectar do dispositivo');
-      }
-    } catch (error: unknown) {
-      setError(`Erro de conexão ao desconectar do dispositivo: ${error}`);
-    }
-  };
-
-  const sendDataToDevice = async () => {
-    if (!connectedDevice || !sendData.trim()) return;
-
-    // Se WebSocket estiver conectado, usar WebSocket
-    if (wsConnected && wsSendCommand) {
-      const success = wsSendCommand(sendData);
-      if (success) {
-        setSendData('');
-        setSuccess('Dados enviados via WebSocket');
-      } else {
-        setError('Erro ao enviar dados via WebSocket');
-      }
       return;
     }
-  };
 
-  const getStatusBadge = (status: string) => {
-    switch (status) {
-      case 'connected':
-        return (
-          <Badge variant="default" className="bg-green-500">
-            <Wifi className="w-3 h-3 mr-1" />
-            Conectado
-          </Badge>
-        );
-      case 'connecting':
-        return (
-          <Badge variant="secondary">
-            <RefreshCw className="w-3 h-3 mr-1 animate-spin" />
-            Conectando
-          </Badge>
-        );
-      case 'error':
-        return (
-          <Badge variant="destructive">
-            <AlertCircle className="w-3 h-3 mr-1" />
-            Erro
-          </Badge>
-        );
-      default:
-        return (
-          <Badge variant="outline">
-            <WifiOff className="w-3 h-3 mr-1" />
-            Desconectado
-          </Badge>
-        );
-    }
+    // Navegar para a página blend com o dispositivo selecionado
+    router.push(`/blend?device=${encodeURIComponent(devicePath)}`);
   };
 
   const isMockDevice = (device: SerialDevice): boolean => {
@@ -350,21 +129,15 @@ export default function Home() {
     }
   };
 
-  const getStatusColor = (status: string) => {
-    switch (status) {
-      case 'connected':
-        return 'border-green-200 bg-green-50';
-      case 'connecting':
-        return 'border-blue-200 bg-blue-50';
-      case 'error':
-        return 'border-red-200 bg-red-50';
-      default:
-        return 'border-gray-200 bg-white';
-    }
-  };
-
   useEffect(() => {
-    fetchDevices();
+    const initializeApp = async () => {
+      // Primeiro verificar o status do WebSocket
+      await checkWebSocketServerStatus();
+      // Depois carregar os dispositivos
+      await fetchDevices();
+    };
+
+    initializeApp();
   }, []);
 
   return (
@@ -390,18 +163,71 @@ export default function Home() {
           </Button>
         </div>
 
+        {/* Status do Servidor WebSocket */}
+        <Card className="mb-6">
+          <CardContent className="pt-6">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-3">
+                <Wifi className="w-5 h-5" />
+                <span className="font-medium">
+                  Status do Servidor WebSocket
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                {wsServerStatus === 'checking' && (
+                  <Badge
+                    variant="secondary"
+                    className="bg-yellow-100 text-yellow-800"
+                  >
+                    <RefreshCw className="w-3 h-3 mr-1 animate-spin" />
+                    Verificando...
+                  </Badge>
+                )}
+                {wsServerStatus === 'running' && (
+                  <Badge
+                    variant="secondary"
+                    className="bg-green-100 text-green-800"
+                  >
+                    <Wifi className="w-3 h-3 mr-1" />
+                    Servidor Ativo
+                  </Badge>
+                )}
+                {wsServerStatus === 'error' && (
+                  <Badge variant="destructive">
+                    <AlertCircle className="w-3 h-3 mr-1" />
+                    Servidor Inativo
+                  </Badge>
+                )}
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={checkWebSocketServerStatus}
+                  disabled={wsServerStatus === 'checking'}
+                >
+                  <RefreshCw
+                    className={`w-4 h-4 ${
+                      wsServerStatus === 'checking' ? 'animate-spin' : ''
+                    }`}
+                  />
+                </Button>
+              </div>
+            </div>
+            {wsServerStatus === 'error' && (
+              <div className="mt-3 p-3 bg-red-50 border border-red-200 rounded-md">
+                <p className="text-sm text-red-800">
+                  O servidor WebSocket não está rodando. Verifique se o servidor
+                  está iniciado na porta 8080.
+                </p>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+
         {/* Alertas */}
         {error && (
           <Alert variant="destructive" className="mb-6">
             <AlertCircle className="h-4 w-4" />
             <AlertDescription>{error}</AlertDescription>
-          </Alert>
-        )}
-
-        {success && (
-          <Alert className="mb-6 border-green-200 bg-green-50 text-green-800">
-            <Wifi className="h-4 w-4" />
-            <AlertDescription>{success}</AlertDescription>
           </Alert>
         )}
 
@@ -504,137 +330,6 @@ export default function Home() {
           </CardContent>
         </Card>
 
-        {/* Controles de Comunicação */}
-        {connectedDevice && (
-          <Card className="mb-6">
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2">
-                <Send className="w-5 h-5" />
-                Comunicação Serial - {connectedDevice}
-                {isMockDevice({
-                  path: connectedDevice,
-                  serialNumber: 'MOCK',
-                } as SerialDevice) && (
-                  <Badge
-                    variant="secondary"
-                    className="bg-orange-100 text-orange-800 ml-2"
-                  >
-                    <TestTube className="w-3 h-3 mr-1" />
-                    MOCK
-                  </Badge>
-                )}
-                <Badge
-                  variant="secondary"
-                  className={`ml-2 ${
-                    wsConnected
-                      ? 'bg-green-100 text-green-800'
-                      : 'bg-gray-100 text-gray-800'
-                  }`}
-                >
-                  <Radio className="w-3 h-3 mr-1" />
-                  {wsConnected ? 'WebSocket Ativo' : 'WebSocket Inativo'}
-                </Badge>
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              {/* Ajuda para Mock */}
-              {isMockDevice({
-                path: connectedDevice,
-                serialNumber: 'MOCK',
-              } as SerialDevice) && (
-                <div className="mb-4 p-3 bg-orange-50 border border-orange-200 rounded-md">
-                  <h4 className="font-medium text-orange-800 mb-2">
-                    <TestTube className="w-4 h-4 inline mr-1" />
-                    Comandos Mock Arduino Disponíveis:
-                  </h4>
-                  <div className="text-sm text-orange-700 grid grid-cols-2 gap-1">
-                    <div>
-                      <code>ping</code> - Responde "pong"
-                    </div>
-                    <div>
-                      <code>status</code> - Status do dispositivo
-                    </div>
-                    <div>
-                      <code>version</code> - Versão do firmware
-                    </div>
-                    <div>
-                      <code>temp</code> - Temperatura simulada
-                    </div>
-                    <div>
-                      <code>humidity</code> - Umidade simulada
-                    </div>
-                    <div>
-                      <code>led_on</code> - Liga LED
-                    </div>
-                    <div>
-                      <code>led_off</code> - Desliga LED
-                    </div>
-                    <div>
-                      <code>help</code> - Lista comandos
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              <div className="grid md:grid-cols-2 gap-6">
-                {/* Envio de Dados */}
-                <div>
-                  <h4 className="font-medium text-gray-900 mb-3">
-                    Enviar Dados
-                  </h4>
-                  <div className="flex gap-2">
-                    <input
-                      type="text"
-                      value={sendData}
-                      onChange={e => setSendData(e.target.value)}
-                      placeholder="Digite os dados para enviar..."
-                      className="flex-1 px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
-                      onKeyPress={e => e.key === 'Enter' && sendDataToDevice()}
-                    />
-                    <Button
-                      onClick={sendDataToDevice}
-                      disabled={!sendData.trim()}
-                    >
-                      <Send className="w-4 h-4" />
-                    </Button>
-                  </div>
-                </div>
-
-                {/* Dados Recebidos */}
-                <div>
-                  <h4 className="font-medium text-gray-900 mb-3 flex items-center gap-2">
-                    Dados Recebidos
-                    {wsConnected && (
-                      <Badge
-                        variant="secondary"
-                        className="bg-green-100 text-green-800 text-xs"
-                      >
-                        <Radio className="w-3 h-3 mr-1" />
-                        Tempo Real
-                      </Badge>
-                    )}
-                  </h4>
-                  <div className="bg-gray-100 p-3 rounded-md h-32 overflow-y-auto">
-                    {receivedData.length === 0 ? (
-                      <p className="text-gray-500 text-sm">
-                        {wsConnected
-                          ? 'Aguardando dados em tempo real...'
-                          : 'Nenhum dado recebido ainda...'}
-                      </p>
-                    ) : (
-                      receivedData.map((data, index) => (
-                        <div key={index} className="text-sm font-mono mb-1">
-                          {data}
-                        </div>
-                      ))
-                    )}
-                  </div>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-        )}
-
         {/* Lista de Dispositivos */}
         <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
           {devices.length === 0 && !loading ? (
@@ -652,7 +347,7 @@ export default function Home() {
             devices.map(device => (
               <Card
                 key={device.path}
-                className={`transition-all duration-200 hover:shadow-md ${getStatusColor(device.status)}`}
+                className="transition-all duration-200 hover:shadow-md border-gray-200 bg-white"
               >
                 <CardHeader className="pb-3">
                   <div className="flex justify-between items-start">
@@ -665,7 +360,6 @@ export default function Home() {
                       </CardDescription>
                     </div>
                     <div className="flex flex-col gap-2 items-end">
-                      {getStatusBadge(device.status)}
                       {getDeviceTypeBadge(device)}
                     </div>
                   </div>
@@ -694,34 +388,23 @@ export default function Home() {
                   </div>
 
                   <div className="mt-4 space-y-2">
-                    {device.status === 'connected' ? (
-                      <Button
-                        onClick={disconnectFromDevice}
-                        className="w-full"
-                        variant="destructive"
-                      >
-                        <WifiOff className="w-4 h-4 mr-2" />
-                        Desconectar
-                      </Button>
-                    ) : (
-                      <Button
-                        onClick={() => connectToDevice(device.path)}
-                        disabled={device.status === 'connecting'}
-                        className="w-full"
-                      >
-                        {device.status === 'connecting' ? (
-                          <>
-                            <RefreshCw className="w-4 h-4 mr-2 animate-spin" />
-                            Conectando...
-                          </>
-                        ) : (
-                          <>
-                            <Wifi className="w-4 h-4 mr-2" />
-                            Conectar
-                          </>
-                        )}
-                      </Button>
-                    )}
+                    <Button
+                      onClick={() => navigateToBlend(device.path)}
+                      disabled={wsServerStatus !== 'running'}
+                      className="w-full"
+                    >
+                      {wsServerStatus !== 'running' ? (
+                        <>
+                          <WifiOff className="w-4 h-4 mr-2" />
+                          WebSocket Inativo
+                        </>
+                      ) : (
+                        <>
+                          <Wifi className="w-4 h-4 mr-2" />
+                          Ir para Blend
+                        </>
+                      )}
+                    </Button>
                   </div>
                 </CardContent>
               </Card>
