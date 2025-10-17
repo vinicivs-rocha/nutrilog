@@ -4,6 +4,7 @@ import './globals.css';
 // Inicializar servidor WebSocket
 import '@/lib/init-websocket';
 import { WebSocketProvider } from '@/lib/websocket-context';
+import { SerialProvider } from '@/lib/serial-context';
 
 const geistSans = Geist({
   variable: '--font-geist-sans',
@@ -29,7 +30,7 @@ export default function RootLayout({
     <html lang="en">
       <body className={`${geistSans.variable} ${geistMono.variable}`}>
         <WebSocketProvider defaultUrl="ws://localhost:8080">
-          {children}
+          <SerialProvider>{children}</SerialProvider>
         </WebSocketProvider>
       </body>
     </html>
