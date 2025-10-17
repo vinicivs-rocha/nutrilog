@@ -22,30 +22,32 @@ import {
   TestTube,
 } from 'lucide-react';
 import { SerialDevice, getDeviceType } from '@/types/device';
+import { useWebSocketContext } from '@/lib/websocket-context';
 
 export default function Home() {
   const router = useRouter();
   const [devices, setDevices] = useState<SerialDevice[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [wsServerStatus, setWsServerStatus] = useState<
-    'checking' | 'running' | 'error'
-  >('checking');
+
+  // Usar contexto WebSocket
+  const { connectionStatus: wsConnectionStatus } = useWebSocketContext();
+
+  // wsServerStatus agora é derivado do contexto WebSocket
+  const wsServerStatus =
+    wsConnectionStatus === 'connected'
+      ? 'running'
+      : wsConnectionStatus === 'connecting'
+        ? 'checking'
+        : 'error';
 
   const checkWebSocketServerStatus = async () => {
     try {
       const response = await fetch('/api/websocket');
       const data = await response.json();
-      if (data.status === 'running') {
-        setWsServerStatus('running');
-        return true;
-      } else {
-        setWsServerStatus('error');
-        return false;
-      }
+      return data.status === 'running';
     } catch (error) {
       console.error('Erro ao verificar status do WebSocket:', error);
-      setWsServerStatus('error');
       return false;
     }
   };

@@ -3,6 +3,7 @@ import { Geist, Geist_Mono } from 'next/font/google';
 import './globals.css';
 // Inicializar servidor WebSocket
 import '@/lib/init-websocket';
+import { WebSocketProvider } from '@/lib/websocket-context';
 
 const geistSans = Geist({
   variable: '--font-geist-sans',
@@ -27,7 +28,9 @@ export default function RootLayout({
   return (
     <html lang="en">
       <body className={`${geistSans.variable} ${geistMono.variable}`}>
-        {children}
+        <WebSocketProvider defaultUrl="ws://localhost:8080">
+          {children}
+        </WebSocketProvider>
       </body>
     </html>
   );

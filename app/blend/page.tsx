@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -19,78 +19,87 @@ import {
 } from 'lucide-react';
 import { SerialDevice } from '@/types/device';
 import { SerialConfig, DEFAULT_SERIAL_CONFIG } from '@/types/serial';
-import { useWebSocket, WebSocketMessage } from '@/lib/use-websocket';
+import { useWebSocketContext, WebSocketMessage } from '@/lib/websocket-context';
+
+// Tipos específicos para as mensagens WebSocket
+interface SerialDataMessage {
+  data: string;
+}
+
+interface ConnectionStatusMessage {
+  status: 'disconnected' | 'connected';
+  clientId: string;
+}
+
+interface CommandResponseMessage {
+  response: string;
+}
+
+interface ErrorMessage {
+  error: string;
+}
 
 export default function BlendPage() {
   const devicePath = useSearchParams().get('device');
   const router = useRouter();
-  const [connectedDevice, setConnectedDevice] = useState<string | null>(
-    devicePath || null
-  );
   const [sendData, setSendData] = useState('');
   const [receivedData, setReceivedData] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
-  const [websocketUrl] = useState<string>('ws://localhost:8080');
-  const [clientId, setClientId] = useState<string | null>(null);
-  const [wsServerStatus, setWsServerStatus] = useState<
-    'checking' | 'running' | 'error'
-  >('checking');
   const [deviceConnectionStatus, setDeviceConnectionStatus] = useState<
-    'disconnected' | 'connecting' | 'connected' | 'error'
+    'disconnected' | 'connecting' | 'connected' | 'error' | 'disconnecting'
   >('disconnected');
   const [serialConfig, setSerialConfig] = useState<SerialConfig>(
     DEFAULT_SERIAL_CONFIG
   );
+  const userManuallyDisconnectedRef = useRef<boolean>(false);
 
   // WebSocket handlers
   const handleWebSocketMessage = useCallback(
     (
-      message: WebSocketMessage<{
-        data: string;
-        status: 'disconnected' | 'connected';
-        clientId: string;
-        response: string;
-        error: string;
-        pong: boolean;
-      }>
+      message: WebSocketMessage<
+        | SerialDataMessage
+        | ConnectionStatusMessage
+        | CommandResponseMessage
+        | ErrorMessage
+      >
     ) => {
       switch (message.type) {
         case 'serial_data':
-          if (message.data?.data) {
-            setReceivedData(prev => [
-              ...prev.slice(-9),
-              message.data?.data ?? '',
-            ]);
+          const serialData = message.data as SerialDataMessage;
+          if (serialData?.data) {
+            setReceivedData(prev => [...prev.slice(-9), serialData.data]);
           }
           break;
 
         case 'connection_status':
+          const statusData = message.data as ConnectionStatusMessage;
           if (
-            message.data?.status === 'disconnected' &&
+            statusData?.status === 'disconnected' &&
             deviceConnectionStatus === 'connected'
           ) {
             setError('Conexão com a porta serial foi perdida');
             setSuccess(null);
-          } else if (message.data?.status === 'connected') {
-            setClientId(message.data?.clientId);
+          } else if (statusData?.status === 'connected') {
             setSuccess('Conexão com a porta serial estabelecida');
             setError(null);
           }
           break;
 
         case 'command_response':
-          if (message.data?.response) {
+          const commandResponse = message.data as CommandResponseMessage;
+          if (commandResponse?.response) {
             setReceivedData(prev => [
               ...prev.slice(-9),
-              message.data?.response ?? '',
+              commandResponse.response,
             ]);
           }
           break;
 
         case 'error':
+          const errorMessage = message.data as ErrorMessage;
           setError(
-            `Erro na porta serial: ${message.data?.error || 'Erro desconhecido'}`
+            `Erro na porta serial: ${errorMessage?.error || 'Erro desconhecido'}`
           );
           setSuccess(null);
           break;
@@ -103,13 +112,11 @@ export default function BlendPage() {
   );
 
   const handleWebSocketOpen = useCallback(() => {
-    console.info('WebSocket conectado');
     setSuccess('Conexão em tempo real estabelecida');
     setError(null);
   }, []);
 
   const handleWebSocketClose = useCallback(() => {
-    console.info('WebSocket desconectado');
     setError('Conexão em tempo real perdida');
     setSuccess(null);
   }, []);
@@ -121,22 +128,58 @@ export default function BlendPage() {
     setSuccess(null);
   }, []);
 
-  // WebSocket hook
-  const { isConnected: wsConnected, sendCommand: wsSendCommand } = useWebSocket(
-    {
-      url: websocketUrl,
-      clientId: clientId || undefined,
-      onMessage: handleWebSocketMessage,
-      onOpen: handleWebSocketOpen,
-      onClose: handleWebSocketClose,
-      onError: handleWebSocketError,
-      reconnectInterval: 3000,
-      maxReconnectAttempts: 5,
-    }
-  );
+  // WebSocket context
+  const {
+    isConnected: wsConnected,
+    sendCommand: wsSendCommand,
+    connectionStatus: wsConnectionStatus,
+    disconnect: wsDisconnect,
+    addMessageListener,
+    addOpenListener,
+    addCloseListener,
+    addErrorListener,
+    currentClientId,
+  } = useWebSocketContext<
+    | SerialDataMessage
+    | ConnectionStatusMessage
+    | CommandResponseMessage
+    | ErrorMessage
+  >();
+
+  // wsServerStatus agora é derivado do contexto WebSocket
+  const wsServerStatus =
+    wsConnectionStatus === 'connected'
+      ? 'running'
+      : wsConnectionStatus === 'connecting'
+        ? 'checking'
+        : 'error';
+
+  // Configurar listeners do WebSocket
+  useEffect(() => {
+    const removeMessageListener = addMessageListener(handleWebSocketMessage);
+    const removeOpenListener = addOpenListener(handleWebSocketOpen);
+    const removeCloseListener = addCloseListener(handleWebSocketClose);
+    const removeErrorListener = addErrorListener(handleWebSocketError);
+
+    return () => {
+      removeMessageListener();
+      removeOpenListener();
+      removeCloseListener();
+      removeErrorListener();
+    };
+  }, [
+    addMessageListener,
+    addOpenListener,
+    addCloseListener,
+    addErrorListener,
+    handleWebSocketMessage,
+    handleWebSocketOpen,
+    handleWebSocketClose,
+    handleWebSocketError,
+  ]);
 
   const sendDataToDevice = async () => {
-    if (!connectedDevice || !sendData.trim()) return;
+    if (!sendData.trim()) return;
 
     // Verificar se o dispositivo está conectado
     if (deviceConnectionStatus !== 'connected') {
@@ -176,8 +219,9 @@ export default function BlendPage() {
   };
 
   const disconnectFromDevice = async () => {
-    if (!connectedDevice) return;
+    if (deviceConnectionStatus !== 'connected') return;
 
+    setDeviceConnectionStatus('disconnecting');
     setError(null);
     setSuccess(null);
 
@@ -188,7 +232,7 @@ export default function BlendPage() {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
-          clientId,
+          clientId: currentClientId,
         }),
       });
 
@@ -196,9 +240,9 @@ export default function BlendPage() {
 
       if (data.success) {
         setSuccess(data.message);
-        setConnectedDevice(null);
         setReceivedData([]);
         setDeviceConnectionStatus('disconnected');
+        userManuallyDisconnectedRef.current = true;
       } else {
         setError(data.error || 'Erro ao desconectar do dispositivo');
       }
@@ -213,24 +257,23 @@ export default function BlendPage() {
       const response = await fetch('/api/websocket');
       const data = await response.json();
       if (data.status === 'running') {
-        setWsServerStatus('running');
         return true;
       } else {
-        setWsServerStatus('error');
+        wsDisconnect();
         return false;
       }
     } catch (error) {
       console.error('Erro ao verificar status do WebSocket:', error);
-      setWsServerStatus('error');
+      wsDisconnect();
       return false;
     }
-  }, []);
+  }, [wsDisconnect]);
 
   const connectToDevice = useCallback(async () => {
     if (
-      !connectedDevice ||
+      !devicePath ||
       deviceConnectionStatus !== 'disconnected' ||
-      !clientId
+      !currentClientId
     )
       return;
 
@@ -245,8 +288,8 @@ export default function BlendPage() {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
-          devicePath: connectedDevice,
-          clientId,
+          devicePath,
+          clientId: currentClientId,
           config: serialConfig,
         }),
       });
@@ -256,6 +299,8 @@ export default function BlendPage() {
       if (data.success) {
         setDeviceConnectionStatus('connected');
         setSuccess(data.message);
+        // Resetar flag de desconexão manual quando conectar com sucesso
+        userManuallyDisconnectedRef.current = false;
       } else {
         setDeviceConnectionStatus('error');
         setError(data.error || 'Erro ao conectar ao dispositivo');
@@ -264,28 +309,33 @@ export default function BlendPage() {
       setDeviceConnectionStatus('error');
       setError(`Erro de conexão ao conectar ao dispositivo: ${error}`);
     }
-  }, [connectedDevice, clientId, serialConfig, deviceConnectionStatus]);
+  }, [devicePath, currentClientId, serialConfig, deviceConnectionStatus]);
 
   // Verificar se há um dispositivo conectado ao carregar a página
   useEffect(() => {
-    if (!connectedDevice) {
+    if (!devicePath) {
       return;
     }
 
     // Inicializar a página: verificar WebSocket e conectar ao dispositivo
     const initializePage = async () => {
-      const wsRunning = await checkWebSocketServerStatus();
-      if (wsRunning && deviceConnectionStatus === 'disconnected') {
+      // Só conectar automaticamente se o usuário não desconectou manualmente
+      if (
+        deviceConnectionStatus === 'disconnected' &&
+        !userManuallyDisconnectedRef.current &&
+        (await checkWebSocketServerStatus())
+      ) {
         await connectToDevice();
       }
     };
 
     initializePage();
   }, [
-    connectedDevice,
     checkWebSocketServerStatus,
     connectToDevice,
     deviceConnectionStatus,
+    devicePath,
+    userManuallyDisconnectedRef,
   ]);
 
   return (
@@ -417,9 +467,8 @@ export default function BlendPage() {
                   size="sm"
                   onClick={connectToDevice}
                   disabled={
-                    deviceConnectionStatus === 'connecting' ||
                     wsServerStatus !== 'running' ||
-                    !connectedDevice
+                    deviceConnectionStatus !== 'connected'
                   }
                 >
                   <RefreshCw
@@ -440,7 +489,7 @@ export default function BlendPage() {
                 </p>
               </div>
             )}
-            {deviceConnectionStatus === 'disconnected' && !connectedDevice && (
+            {deviceConnectionStatus === 'disconnected' && (
               <div className="mt-3 p-3 bg-blue-50 border border-blue-200 rounded-md">
                 <div className="flex items-center justify-between">
                   <p className="text-sm text-blue-800">
@@ -449,11 +498,10 @@ export default function BlendPage() {
                   </p>
                   <Button
                     onClick={() => {
-                      setConnectedDevice(devicePath);
                       connectToDevice();
                     }}
                     size="sm"
-                    disabled={wsServerStatus !== 'running' || !clientId}
+                    disabled={wsServerStatus !== 'running' || !currentClientId}
                   >
                     <Wifi className="w-4 h-4 mr-1" />
                     Conectar
@@ -586,7 +634,7 @@ export default function BlendPage() {
                 </p>
               </div>
             )}
-            {deviceConnectionStatus === 'disconnected' && !connectedDevice && (
+            {deviceConnectionStatus === 'disconnected' && (
               <div className="mt-3 p-3 bg-green-50 border border-green-200 rounded-md">
                 <p className="text-sm text-green-800">
                   <Settings className="w-4 h-4 inline mr-1" />
@@ -614,14 +662,14 @@ export default function BlendPage() {
         )}
 
         {/* Controles de Comunicação */}
-        {connectedDevice && (
+        {deviceConnectionStatus === 'connected' && (
           <Card className="mb-6">
             <CardHeader>
               <CardTitle className="flex items-center gap-2">
                 <Send className="w-5 h-5" />
-                Comunicação Serial - {connectedDevice}
+                Comunicação Serial - {devicePath}
                 {isMockDevice({
-                  path: connectedDevice,
+                  path: devicePath,
                   serialNumber: 'MOCK',
                 } as SerialDevice) && (
                   <Badge
@@ -648,7 +696,7 @@ export default function BlendPage() {
             <CardContent>
               {/* Ajuda para Mock */}
               {isMockDevice({
-                path: connectedDevice,
+                path: devicePath,
                 serialNumber: 'MOCK',
               } as SerialDevice) && (
                 <div className="mb-4 p-3 bg-orange-50 border border-orange-200 rounded-md">
@@ -799,7 +847,7 @@ export default function BlendPage() {
         )}
 
         {/* Estado quando não há dispositivo conectado */}
-        {!connectedDevice && (
+        {deviceConnectionStatus === 'disconnected' && (
           <Card>
             <CardContent className="text-center py-12">
               <AlertCircle className="w-12 h-12 text-gray-400 mx-auto mb-4" />

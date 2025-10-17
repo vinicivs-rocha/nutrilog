@@ -25,7 +25,7 @@ export interface UseWebSocketOptions<T = unknown> {
   maxReconnectAttempts?: number;
 }
 
-export function useWebSocket<T = unknown>({
+export function useWebSocket<T extends WebSocketMessage['data'] = unknown>({
   url,
   clientId,
   onMessage,
