@@ -193,14 +193,6 @@ export const MOCK_PORTS = [
     description: 'Arduino Uno Mock',
   },
   {
-    path: '/dev/ttyUSB0',
-    manufacturer: 'FTDI',
-    serialNumber: 'MOCK002',
-    vendorId: '0403',
-    productId: '6001',
-    description: 'FTDI USB-UART Mock',
-  },
-  {
     path: 'COM3',
     manufacturer: 'Arduino LLC',
     serialNumber: 'MOCK003',
