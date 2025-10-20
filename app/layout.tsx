@@ -5,6 +5,7 @@ import './globals.css';
 import '@/lib/init-websocket';
 import { WebSocketProvider } from '@/lib/websocket-context';
 import { SerialProvider } from '@/lib/serial-context';
+import { Toaster } from '@/components/ui/sonner';
 
 const geistSans = Geist({
   variable: '--font-geist-sans',
@@ -32,6 +33,7 @@ export default function RootLayout({
         <WebSocketProvider defaultUrl="ws://localhost:8080">
           <SerialProvider>{children}</SerialProvider>
         </WebSocketProvider>
+        <Toaster />
       </body>
     </html>
   );

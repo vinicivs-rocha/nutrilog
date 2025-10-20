@@ -1,32 +1,101 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
-import { useRouter, useSearchParams } from 'next/navigation';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
+import { ProductsTable } from '@/components/blend/ProductsTable';
+import { ResultsCard } from '@/components/blend/ResultsCard';
+import { TargetsCard } from '@/components/blend/TargetsCard';
+import { SerialPanel } from '@/components/serial/SerialPanel';
 import { Alert, AlertDescription } from '@/components/ui/alert';
-import {
-  ArrowLeft,
-  Send,
-  TestTube,
-  Radio,
-  AlertCircle,
-  Wifi,
-  WifiOff,
-  RefreshCw,
-  Settings,
-} from 'lucide-react';
-import { SerialDevice } from '@/types/device';
-import { useWebSocketContext } from '@/lib/websocket-context';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import { useSerialContext } from '@/lib/serial-context';
+import { buildBlendJson, buildBlendTextPayload } from '@/lib/serial/payload';
+import { useSerial } from '@/lib/serial/useSerial';
+import { solveBlend } from '@/lib/solver/npkSolver';
+import { useWebSocketContext } from '@/lib/websocket-context';
+import { BlendSolveResult, Product, TargetKg } from '@/types/blend';
+import {
+  AlertCircle,
+  ArrowLeft,
+  Calculator,
+  RefreshCw,
+  Wifi,
+} from 'lucide-react';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { useCallback, useEffect, useState } from 'react';
+
+// Produtos pré-definidos disponíveis
+const AVAILABLE_PRODUCTS: Product[] = [
+  {
+    id: 'urea',
+    name: 'Urea 46-0-0',
+    nPct: 46,
+    pPct: 0,
+    kPct: 0,
+    costPerKg: 0,
+  },
+  {
+    id: 'map',
+    name: 'MAP 11-52-0',
+    nPct: 11,
+    pPct: 52,
+    kPct: 0,
+    costPerKg: 0,
+  },
+  {
+    id: 'dap',
+    name: 'DAP 18-46-0',
+    nPct: 18,
+    pPct: 46,
+    kPct: 0,
+    costPerKg: 0,
+  },
+  {
+    id: 'mop',
+    name: 'MOP 0-0-60',
+    nPct: 0,
+    pPct: 0,
+    kPct: 60,
+    costPerKg: 0,
+  },
+  {
+    id: 'npk1',
+    name: 'NPK 20-05-20',
+    nPct: 20,
+    pPct: 5,
+    kPct: 20,
+    costPerKg: 0,
+  },
+  {
+    id: 'npk2',
+    name: 'NPK 15-15-15',
+    nPct: 15,
+    pPct: 15,
+    kPct: 15,
+    costPerKg: 0,
+  },
+];
 
 export default function BlendPage() {
   const devicePath = useSearchParams().get('device');
   const router = useRouter();
-  const [sendData, setSendData] = useState('');
 
-  // Usar o contexto serial
+  // Estados para blend
+  const [targets, setTargets] = useState<TargetKg>({
+    N: 100,
+    P2O5: 50,
+    K2O: 50,
+  });
+  const [products, setProducts] = useState<Product[]>([]);
+  const [selectedProducts, setSelectedProducts] = useState<string[]>([]);
+  const [result, setResult] = useState<BlendSolveResult | null>(null);
+  const [isCalculating, setIsCalculating] = useState(false);
+  const [isSending, setIsSending] = useState(false);
+
+  // Usar o hook useSerial
+  const { isServerUp, isConnected, portPath, refresh, rateGs, onSendText } =
+    useSerial();
+
+  // Usar o contexto serial para funcionalidades específicas
   const {
     deviceConnectionStatus,
     serialConfig,
@@ -36,34 +105,74 @@ export default function BlendPage() {
     userManuallyDisconnected,
     connectToDevice,
     disconnectFromDevice,
-    sendDataToDevice,
     updateSerialConfig,
-    isMockDevice,
   } = useSerialContext();
 
   // WebSocket context
-  const {
-    isConnected: wsConnected,
-    connectionStatus: wsConnectionStatus,
-    disconnect: wsDisconnect,
-  } = useWebSocketContext();
+  const { disconnect: wsDisconnect } = useWebSocketContext();
 
-  // wsServerStatus agora é derivado do contexto WebSocket
-  const wsServerStatus =
-    wsConnectionStatus === 'connected'
-      ? 'running'
-      : wsConnectionStatus === 'connecting'
-        ? 'checking'
-        : 'error';
+  // Funções para manipulação de produtos
+  const handleAddProduct = useCallback((productId: string) => {
+    const product = AVAILABLE_PRODUCTS.find(p => p.id === productId);
+    if (!product) return;
 
-  const handleSendData = async () => {
-    if (!sendData.trim()) return;
+    setProducts(prev => [...prev, { ...product }]);
+    setSelectedProducts(prev => [...prev, productId]);
+  }, []);
 
-    await sendDataToDevice(sendData);
-    if (deviceConnectionStatus === 'connected' && wsConnected) {
-      setSendData('');
+  const handleRemoveProduct = useCallback((productId: string) => {
+    setProducts(prev => prev.filter(p => p.id !== productId));
+    setSelectedProducts(prev => prev.filter(id => id !== productId));
+  }, []);
+
+  const handleProductChange = useCallback(
+    (productId: string, field: keyof Product, value: number) => {
+      setProducts(prev =>
+        prev.map(p => (p.id === productId ? { ...p, [field]: value } : p))
+      );
+    },
+    []
+  );
+
+  const handleClearAll = useCallback(() => {
+    setProducts([]);
+    setSelectedProducts([]);
+    setResult(null);
+  }, []);
+
+  // Função para calcular mistura
+  const handleCalculateBlend = useCallback(async () => {
+    if (products.length === 0) return;
+
+    setIsCalculating(true);
+    try {
+      const blendResult = solveBlend(targets, products);
+      setResult(blendResult);
+    } catch (error) {
+      console.error('Erro ao calcular mistura:', error);
+      setResult(null);
+    } finally {
+      setIsCalculating(false);
     }
-  };
+  }, [targets, products]);
+
+  // Função para enviar para dispensador
+  const handleSendToDispenser = useCallback(async () => {
+    if (!result || !result.summary.withinTolerance) return;
+
+    setIsSending(true);
+    try {
+      const textPayload = buildBlendTextPayload(result);
+      const jsonPayload = buildBlendJson(result);
+
+      await onSendText(textPayload);
+      console.info('JSON payload:', jsonPayload);
+    } catch (error) {
+      console.error('Erro ao enviar para dispensador:', error);
+    } finally {
+      setIsSending(false);
+    }
+  }, [result, onSendText]);
 
   // Verificar status do servidor WebSocket
   const checkWebSocketServerStatus = useCallback(async () => {
@@ -112,524 +221,112 @@ export default function BlendPage() {
 
   return (
     <div className="min-h-screen bg-gray-50">
-      <div className="container mx-auto px-4 py-8">
+      <div className="container mx-auto px-4 py-8 space-y-6">
         {/* Header */}
-        <div className="flex items-center gap-4 mb-8">
-          <Button
-            variant="outline"
-            onClick={() => router.push('/')}
-            className="flex items-center gap-2"
-          >
-            <ArrowLeft className="w-4 h-4" />
-            Voltar
-          </Button>
-          <div>
-            <h1 className="text-3xl font-bold text-gray-900">
-              Modo Blend - Comunicação Serial
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-8">
+          <div className="flex items-center gap-4">
+            <Button
+              variant="outline"
+              onClick={() => router.push('/')}
+              className="flex items-center gap-2"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              Voltar
+            </Button>
+            <h1 className="text-2xl font-semibold tracking-tight">
+              Modo Blend – Entrada de Mistura
             </h1>
-            <p className="text-gray-600 mt-2">
-              Interface de comunicação em tempo real com o dispositivo
-            </p>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <Badge variant={isServerUp ? 'default' : 'destructive'}>
+              {isServerUp ? 'Servidor Ativo' : 'Servidor Offline'}
+            </Badge>
+
+            {isConnected ? (
+              <Badge variant="default">
+                Dispositivo: {portPath ?? 'Conectado'}
+              </Badge>
+            ) : (
+              <Badge variant="destructive">Desconectado</Badge>
+            )}
+
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={refresh.bind(null, { baudRate: 115200 })}
+              title="Atualizar status"
+            >
+              <RefreshCw className="h-4 w-4" />
+            </Button>
           </div>
         </div>
 
-        {/* Status do Servidor WebSocket */}
-        <Card className="mb-6">
-          <CardContent className="pt-6">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                <Radio className="w-5 h-5" />
-                <span className="font-medium">
-                  Status do Servidor WebSocket
-                </span>
-              </div>
-              <div className="flex items-center gap-2">
-                {wsServerStatus === 'checking' && (
-                  <Badge
-                    variant="secondary"
-                    className="bg-yellow-100 text-yellow-800"
-                  >
-                    <RefreshCw className="w-3 h-3 mr-1 animate-spin" />
-                    Verificando...
-                  </Badge>
-                )}
-                {wsServerStatus === 'running' && (
-                  <Badge
-                    variant="secondary"
-                    className="bg-green-100 text-green-800"
-                  >
-                    <Wifi className="w-3 h-3 mr-1" />
-                    Servidor Ativo
-                  </Badge>
-                )}
-                {wsServerStatus === 'error' && (
-                  <Badge variant="destructive">
-                    <AlertCircle className="w-3 h-3 mr-1" />
-                    Servidor Inativo
-                  </Badge>
-                )}
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={checkWebSocketServerStatus}
-                  disabled={wsServerStatus === 'checking'}
-                >
-                  <RefreshCw
-                    className={`w-4 h-4 ${
-                      wsServerStatus === 'checking' ? 'animate-spin' : ''
-                    }`}
-                  />
-                </Button>
-              </div>
-            </div>
-            {wsServerStatus === 'error' && (
-              <div className="mt-3 p-3 bg-red-50 border border-red-200 rounded-md">
-                <p className="text-sm text-red-800">
-                  O servidor WebSocket não está rodando. Verifique se o servidor
-                  está iniciado na porta 8080.
-                </p>
-              </div>
-            )}
-          </CardContent>
-        </Card>
-
-        {/* Status da Conexão do Dispositivo */}
-        <Card className="mb-6">
-          <CardContent className="pt-6">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                <Wifi className="w-5 h-5" />
-                <span className="font-medium">
-                  Status da Conexão do Dispositivo
-                </span>
-              </div>
-              <div className="flex items-center gap-2">
-                {deviceConnectionStatus === 'disconnected' && (
-                  <Badge variant="outline">
-                    <WifiOff className="w-3 h-3 mr-1" />
-                    Desconectado
-                  </Badge>
-                )}
-                {deviceConnectionStatus === 'connecting' && (
-                  <Badge
-                    variant="secondary"
-                    className="bg-blue-100 text-blue-800"
-                  >
-                    <RefreshCw className="w-3 h-3 mr-1 animate-spin" />
-                    Conectando...
-                  </Badge>
-                )}
-                {deviceConnectionStatus === 'connected' && (
-                  <Badge
-                    variant="secondary"
-                    className="bg-green-100 text-green-800"
-                  >
-                    <Wifi className="w-3 h-3 mr-1" />
-                    Conectado
-                  </Badge>
-                )}
-                {deviceConnectionStatus === 'error' && (
-                  <Badge variant="destructive">
-                    <AlertCircle className="w-3 h-3 mr-1" />
-                    Erro
-                  </Badge>
-                )}
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => devicePath && connectToDevice(devicePath)}
-                  disabled={
-                    wsServerStatus !== 'running' ||
-                    deviceConnectionStatus !== 'connected'
-                  }
-                >
-                  <RefreshCw
-                    className={`w-4 h-4 ${
-                      deviceConnectionStatus === 'connecting'
-                        ? 'animate-spin'
-                        : ''
-                    }`}
-                  />
-                </Button>
-              </div>
-            </div>
-            {deviceConnectionStatus === 'error' && (
-              <div className="mt-3 p-3 bg-red-50 border border-red-200 rounded-md">
-                <p className="text-sm text-red-800">
-                  Erro ao conectar ao dispositivo. Verifique se o dispositivo
-                  está conectado e tente novamente.
-                </p>
-              </div>
-            )}
-            {deviceConnectionStatus === 'disconnected' && (
-              <div className="mt-3 p-3 bg-blue-50 border border-blue-200 rounded-md">
-                <div className="flex items-center justify-between">
-                  <p className="text-sm text-blue-800">
-                    Dispositivo desconectado. Clique em "Conectar" para
-                    estabelecer a conexão.
-                  </p>
-                  <Button
-                    onClick={() => devicePath && connectToDevice(devicePath)}
-                    size="sm"
-                    disabled={wsServerStatus !== 'running' || !devicePath}
-                  >
-                    <Wifi className="w-4 h-4 mr-1" />
-                    Conectar
-                  </Button>
-                </div>
-              </div>
-            )}
-          </CardContent>
-        </Card>
-
-        {/* Configurações de Porta Serial */}
-        <Card className="mb-6">
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Settings className="w-5 h-5" />
-              Configurações da Porta Serial
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
-                  Baud Rate
-                </label>
-                <select
-                  value={serialConfig.baudRate}
-                  onChange={e =>
-                    updateSerialConfig({
-                      baudRate: parseInt(e.target.value),
-                    })
-                  }
-                  className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  disabled={
-                    deviceConnectionStatus === 'connected' ||
-                    deviceConnectionStatus === 'connecting'
-                  }
-                >
-                  <option value={9600}>9600</option>
-                  <option value={19200}>19200</option>
-                  <option value={38400}>38400</option>
-                  <option value={57600}>57600</option>
-                  <option value={115200}>115200</option>
-                </select>
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
-                  Data Bits
-                </label>
-                <select
-                  value={serialConfig.dataBits}
-                  onChange={e =>
-                    updateSerialConfig({
-                      dataBits: parseInt(e.target.value) as 5 | 6 | 7 | 8,
-                    })
-                  }
-                  className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  disabled={
-                    deviceConnectionStatus === 'connected' ||
-                    deviceConnectionStatus === 'connecting'
-                  }
-                >
-                  <option value={8}>8</option>
-                  <option value={7}>7</option>
-                  <option value={6}>6</option>
-                  <option value={5}>5</option>
-                </select>
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
-                  Stop Bits
-                </label>
-                <select
-                  value={serialConfig.stopBits}
-                  onChange={e =>
-                    updateSerialConfig({
-                      stopBits: parseInt(e.target.value) as 1 | 2,
-                    })
-                  }
-                  className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  disabled={
-                    deviceConnectionStatus === 'connected' ||
-                    deviceConnectionStatus === 'connecting'
-                  }
-                >
-                  <option value={1}>1</option>
-                  <option value={2}>2</option>
-                </select>
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
-                  Parity
-                </label>
-                <select
-                  value={serialConfig.parity}
-                  onChange={e =>
-                    updateSerialConfig({
-                      parity: e.target.value as
-                        | 'none'
-                        | 'even'
-                        | 'odd'
-                        | 'mark'
-                        | 'space',
-                    })
-                  }
-                  className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  disabled={
-                    deviceConnectionStatus === 'connected' ||
-                    deviceConnectionStatus === 'connecting'
-                  }
-                >
-                  <option value="none">None</option>
-                  <option value="even">Even</option>
-                  <option value="odd">Odd</option>
-                  <option value="mark">Mark</option>
-                  <option value="space">Space</option>
-                </select>
-              </div>
-            </div>
-            {deviceConnectionStatus === 'connected' && (
-              <div className="mt-3 p-3 bg-blue-50 border border-blue-200 rounded-md">
-                <p className="text-sm text-blue-800">
-                  <AlertCircle className="w-4 h-4 inline mr-1" />
-                  As configurações da porta serial não podem ser alteradas
-                  enquanto o dispositivo estiver conectado. Desconecte o
-                  dispositivo para modificar as configurações.
-                </p>
-              </div>
-            )}
-            {deviceConnectionStatus === 'disconnected' && (
-              <div className="mt-3 p-3 bg-green-50 border border-green-200 rounded-md">
-                <p className="text-sm text-green-800">
-                  <Settings className="w-4 h-4 inline mr-1" />
-                  As configurações podem ser alteradas. Clique em "Conectar"
-                  para aplicar as novas configurações.
-                </p>
-              </div>
-            )}
-          </CardContent>
-        </Card>
-
         {/* Alertas */}
         {error && (
-          <Alert variant="destructive" className="mb-6">
+          <Alert variant="destructive">
             <AlertCircle className="h-4 w-4" />
             <AlertDescription>{error}</AlertDescription>
           </Alert>
         )}
 
         {success && (
-          <Alert className="mb-6 border-green-200 bg-green-50 text-green-800">
+          <Alert className="border-green-200 bg-green-50 text-green-800">
             <Wifi className="h-4 w-4" />
             <AlertDescription>{success}</AlertDescription>
           </Alert>
         )}
 
-        {/* Controles de Comunicação */}
-        {deviceConnectionStatus === 'connected' && (
-          <Card className="mb-6">
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2">
-                <Send className="w-5 h-5" />
-                Comunicação Serial - {devicePath}
-                {isMockDevice({
-                  path: devicePath,
-                  serialNumber: 'MOCK',
-                } as SerialDevice) && (
-                  <Badge
-                    variant="secondary"
-                    className="bg-orange-100 text-orange-800 ml-2"
-                  >
-                    <TestTube className="w-3 h-3 mr-1" />
-                    MOCK
-                  </Badge>
-                )}
-                <Badge
-                  variant="secondary"
-                  className={`ml-2 ${
-                    wsConnected
-                      ? 'bg-green-100 text-green-800'
-                      : 'bg-gray-100 text-gray-800'
-                  }`}
-                >
-                  <Radio className="w-3 h-3 mr-1" />
-                  {wsConnected ? 'WebSocket Ativo' : 'WebSocket Inativo'}
-                </Badge>
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              {/* Ajuda para Mock */}
-              {isMockDevice({
-                path: devicePath,
-                serialNumber: 'MOCK',
-              } as SerialDevice) && (
-                <div className="mb-4 p-3 bg-orange-50 border border-orange-200 rounded-md">
-                  <h4 className="font-medium text-orange-800 mb-2">
-                    <TestTube className="w-4 h-4 inline mr-1" />
-                    Comandos Mock Arduino Disponíveis:
-                  </h4>
-                  <div className="text-sm text-orange-700 grid grid-cols-2 gap-1">
-                    <div>
-                      <code>ping</code> - Responde "pong"
-                    </div>
-                    <div>
-                      <code>status</code> - Status do dispositivo
-                    </div>
-                    <div>
-                      <code>version</code> - Versão do firmware
-                    </div>
-                    <div>
-                      <code>temp</code> - Temperatura simulada
-                    </div>
-                    <div>
-                      <code>humidity</code> - Umidade simulada
-                    </div>
-                    <div>
-                      <code>led_on</code> - Liga LED
-                    </div>
-                    <div>
-                      <code>led_off</code> - Desliga LED
-                    </div>
-                    <div>
-                      <code>help</code> - Lista comandos
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              <div className="grid md:grid-cols-2 gap-6">
-                {/* Envio de Dados */}
-                <div>
-                  <h4 className="font-medium text-gray-900 mb-3">
-                    Enviar Dados
-                  </h4>
-                  {deviceConnectionStatus !== 'connected' && (
-                    <div className="mb-3 p-2 bg-yellow-50 border border-yellow-200 rounded-md">
-                      <p className="text-sm text-yellow-800">
-                        <AlertCircle className="w-4 h-4 inline mr-1" />
-                        {deviceConnectionStatus === 'connecting'
-                          ? 'Conectando ao dispositivo...'
-                          : 'Dispositivo não conectado. Conecte primeiro.'}
-                      </p>
-                    </div>
-                  )}
-                  {deviceConnectionStatus === 'connected' && !wsConnected && (
-                    <div className="mb-3 p-2 bg-yellow-50 border border-yellow-200 rounded-md">
-                      <p className="text-sm text-yellow-800">
-                        <AlertCircle className="w-4 h-4 inline mr-1" />
-                        Aguardando conexão WebSocket...
-                      </p>
-                    </div>
-                  )}
-                  <div className="flex gap-2">
-                    <input
-                      type="text"
-                      value={sendData}
-                      onChange={e => setSendData(e.target.value)}
-                      placeholder={
-                        deviceConnectionStatus !== 'connected'
-                          ? 'Conecte ao dispositivo primeiro...'
-                          : !wsConnected
-                            ? 'Aguardando conexão WebSocket...'
-                            : 'Digite os dados para enviar...'
-                      }
-                      className="flex-1 px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
-                      onKeyDown={e => e.key === 'Enter' && handleSendData()}
-                      disabled={
-                        deviceConnectionStatus !== 'connected' || !wsConnected
-                      }
-                    />
-                    <Button
-                      onClick={handleSendData}
-                      disabled={
-                        !sendData.trim() ||
-                        deviceConnectionStatus !== 'connected' ||
-                        !wsConnected
-                      }
-                    >
-                      <Send className="w-4 h-4" />
-                    </Button>
-                  </div>
-                </div>
-
-                {/* Dados Recebidos */}
-                <div>
-                  <h4 className="font-medium text-gray-900 mb-3 flex items-center gap-2">
-                    Dados Recebidos
-                    {wsConnected && (
-                      <Badge
-                        variant="secondary"
-                        className="bg-green-100 text-green-800 text-xs"
-                      >
-                        <Radio className="w-3 h-3 mr-1" />
-                        Tempo Real
-                      </Badge>
-                    )}
-                  </h4>
-                  <div className="bg-gray-100 p-3 rounded-md h-32 overflow-y-auto">
-                    {receivedData.length === 0 ? (
-                      <p className="text-gray-500 text-sm">
-                        {wsConnected
-                          ? 'Aguardando dados em tempo real...'
-                          : 'Nenhum dado recebido ainda...'}
-                      </p>
-                    ) : (
-                      receivedData.map((data, index) => (
-                        <div key={index} className="text-sm font-mono mb-1">
-                          {data}
-                        </div>
-                      ))
-                    )}
-                  </div>
-                </div>
-              </div>
-
-              {/* Botões de Controle */}
-              <div className="mt-6 pt-6 border-t border-gray-200">
-                <div className="flex gap-3">
-                  <Button
-                    onClick={disconnectFromDevice}
-                    variant="destructive"
-                    className="flex-1"
-                    disabled={deviceConnectionStatus !== 'connected'}
-                  >
-                    <WifiOff className="w-4 h-4 mr-2" />
-                    Desconectar
-                  </Button>
-                  <Button
-                    onClick={() => router.push('/')}
-                    variant="outline"
-                    className="flex-1"
-                  >
-                    <ArrowLeft className="w-4 h-4 mr-2" />
-                    Voltar
-                  </Button>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
+        {typeof rateGs === 'number' && (
+          <p className="text-sm text-muted-foreground mt-1 mb-6">
+            Taxa (somente leitura): {rateGs} g/s
+          </p>
         )}
 
-        {/* Estado quando não há dispositivo conectado */}
-        {deviceConnectionStatus === 'disconnected' && (
-          <Card>
-            <CardContent className="text-center py-12">
-              <AlertCircle className="w-12 h-12 text-gray-400 mx-auto mb-4" />
-              <h3 className="text-lg font-medium text-gray-900 mb-2">
-                Nenhum dispositivo conectado
-              </h3>
-              <p className="text-gray-600 mb-4">
-                Conecte um dispositivo na página principal para usar esta
-                interface.
-              </p>
-              <Button onClick={() => router.push('/')}>
-                Ir para Página Principal
-              </Button>
-            </CardContent>
-          </Card>
-        )}
+        {/* TargetsCard */}
+        <TargetsCard targets={targets} onTargetsChange={setTargets} />
+
+        {/* ProductsTable */}
+        <ProductsTable
+          products={products}
+          selectedProducts={selectedProducts}
+          onAddProduct={handleAddProduct}
+          onRemoveProduct={handleRemoveProduct}
+          onProductChange={handleProductChange}
+          onClearAll={handleClearAll}
+        />
+
+        <div className="flex gap-2">
+          <Button
+            onClick={handleCalculateBlend}
+            disabled={isCalculating}
+            className="flex-1"
+            size="lg"
+          >
+            <Calculator className="h-4 w-4 mr-2" />
+            {isCalculating ? 'Calculating...' : 'Calculate Blend'}
+          </Button>
+        </div>
+
+        {/* ResultsCard */}
+        <ResultsCard
+          result={result}
+          onSendToDispenser={handleSendToDispenser}
+          isSending={isSending}
+        />
+
+        {/* SerialPanel */}
+        <SerialPanel
+          isConnected={isConnected}
+          sending={deviceConnectionStatus === 'connecting'}
+          textPayload={result ? buildBlendTextPayload(result) : ''}
+          jsonPayload={result ? buildBlendJson(result) : null}
+          receivedLines={receivedData}
+          serialConfig={serialConfig}
+          onSendText={onSendText}
+          onDisconnect={disconnectFromDevice}
+          onConfigChange={updateSerialConfig}
+        />
       </div>
     </div>
   );
