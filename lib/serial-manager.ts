@@ -121,6 +121,11 @@ class SerialManager {
         }
       });
 
+      process.on('SIGINT', () => {
+        this.disconnect(portPath);
+        process.exit();
+      });
+
       // Aguardar abertura da porta
       await new Promise<void>((resolve, reject) => {
         port.on('open', () => {
