@@ -46,8 +46,18 @@ interface SerialContextType {
   success: string | null;
   currentDevicePath: string | null;
   userManuallyDisconnected: boolean;
+  rateGs: number;
+  targetG: number;
+  state: 'IDLE' | 'DISPENSING' | 'PAUSED' | 'COMPLETED' | 'ERROR';
+  weightG: number;
 
   // Métodos
+  setState: (
+    state: 'IDLE' | 'DISPENSING' | 'PAUSED' | 'COMPLETED' | 'ERROR'
+  ) => void;
+  setWeightG: (weight: number) => void;
+  setRateGs: (rate: number) => void;
+  setTargetG: (target: number) => void;
   connectToDevice: (
     devicePath: string,
     config?: Partial<SerialConfig>
@@ -84,7 +94,12 @@ export function SerialProvider({ children }: SerialProviderProps) {
   const [currentDevicePath, setCurrentDevicePath] = useState<string | null>(
     null
   );
-
+  const [rateGs, setRateGs] = useState<number>(0);
+  const [targetG, setTargetG] = useState<number>(0);
+  const [weightG, setWeightG] = useState<number>(0);
+  const [state, setState] = useState<
+    'IDLE' | 'DISPENSING' | 'PAUSED' | 'COMPLETED' | 'ERROR'
+  >('IDLE');
   // Refs
   const userManuallyDisconnectedRef = useRef<boolean>(false);
 
@@ -360,7 +375,15 @@ export function SerialProvider({ children }: SerialProviderProps) {
     success,
     currentDevicePath,
     userManuallyDisconnected: userManuallyDisconnectedRef.current,
+    rateGs,
+    targetG,
+    weightG,
+    state,
     // Métodos
+    setTargetG,
+    setRateGs,
+    setWeightG,
+    setState,
     connectToDevice,
     disconnectFromDevice,
     sendDataToDevice,

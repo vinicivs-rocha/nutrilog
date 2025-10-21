@@ -4,17 +4,19 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { BlendSolveResult } from '@/types/blend';
-import { Send } from 'lucide-react';
+import { Send, ArrowRight } from 'lucide-react';
 
 interface ResultsCardProps {
   result: BlendSolveResult | null;
   onSendToDispenser: () => void;
+  onGoToDispense?: () => void;
   isSending?: boolean;
 }
 
 export function ResultsCard({
   result,
   onSendToDispenser,
+  onGoToDispense,
   isSending = false,
 }: ResultsCardProps) {
   const getDeviationBadgeVariant = (deviation: number) => {
@@ -108,16 +110,30 @@ export function ResultsCard({
               </div>
             )}
 
-            {/* Botão Enviar para Dispensador */}
-            <Button
-              onClick={onSendToDispenser}
-              disabled={!canSendToDispenser || isSending}
-              className="w-full"
-              size="lg"
-            >
-              <Send className="h-4 w-4 mr-2" />
-              {isSending ? 'Sending...' : 'Send to Dispenser'}
-            </Button>
+            {/* Botões de ação */}
+            <div className="flex gap-2">
+              <Button
+                onClick={onSendToDispenser}
+                disabled={!canSendToDispenser || isSending}
+                className="flex-1"
+                size="lg"
+              >
+                <Send className="h-4 w-4 mr-2" />
+                {isSending ? 'Sending...' : 'Send to Dispenser'}
+              </Button>
+
+              {canSendToDispenser && onGoToDispense && (
+                <Button
+                  onClick={onGoToDispense}
+                  variant="default"
+                  className="flex-1"
+                  size="lg"
+                >
+                  <ArrowRight className="h-4 w-4 mr-2" />
+                  Ir para Dispensar
+                </Button>
+              )}
+            </div>
           </div>
         </CardContent>
       </Card>

@@ -24,6 +24,16 @@ export interface UseSerialReturn {
   // Taxa de dispensa (read-only)
   rateGs?: number;
 
+  // Target de dispensa (gerenciado pelo hook)
+  targetG: number;
+  setTargetG: (target: number) => void;
+
+  // Peso atual de dispensa (read-only)
+  weightG: number;
+
+  // Estado de dispensa (read-only)
+  state: 'IDLE' | 'DISPENSING' | 'PAUSED' | 'COMPLETED' | 'ERROR';
+
   // Métodos
   refresh: (config?: Partial<SerialConfig>) => void;
   onSendText: (text: string) => Promise<void>;
@@ -35,9 +45,6 @@ export function useSerial(): UseSerialReturn {
   const serialContext = useSerialContext();
   const wsContext = useWebSocketContext();
   const devicePath = useSearchParams().get('device');
-
-  // Estado local para taxa de dispensa
-  const [rateGs, setRateGs] = useState<number | undefined>(undefined);
 
   // Derivar estados do contexto serial
   const isServerUp = wsContext.connectionStatus === 'connected';
@@ -90,7 +97,7 @@ export function useSerial(): UseSerialReturn {
     console.warn('onBack called - implementar no componente');
   }, []);
 
-  // Parser para taxa de dispensa dos logs recebidos
+  // Parser para taxa de dispensa e target dos logs recebidos
   useEffect(() => {
     if (receivedLines.length > 0) {
       const lastLine = receivedLines[receivedLines.length - 1];
@@ -105,12 +112,55 @@ export function useSerial(): UseSerialReturn {
         if (rateMatch) {
           const val = Number(rateMatch[1]);
           if (!Number.isNaN(val) && val >= 0) {
-            setRateGs(val);
+            serialContext.setRateGs(val);
+          }
+        }
+
+        // Parser para target: "TARGET:<grams>", "target:<grams>", "target=<grams>"
+        const targetMatch =
+          lastLine.match(/(?:^|\s)target\s*:\s*([\d.]+)/i) ||
+          lastLine.match(/^\s*target\s*=\s*([\d.]+)/i) ||
+          lastLine.match(/^\s*TARGET\s*:\s*([\d.]+)/);
+
+        if (targetMatch) {
+          const val = Number(targetMatch[1]);
+          if (!Number.isNaN(val) && val >= 0) {
+            serialContext.setTargetG(val);
+          }
+        }
+
+        // Parser para estado: "STATE:<estado>", "state:<estado>", "state=<estado>"
+        const stateMatch =
+          lastLine.match(/(?:^|\s)state\s*:\s*([\w]+)/i) ||
+          lastLine.match(/^\s*state\s*=\s*([\w]+)/i) ||
+          lastLine.match(/^\s*STATE\s*:\s*([\w]+)/);
+
+        if (stateMatch) {
+          serialContext.setState(
+            stateMatch[1] as
+              | 'IDLE'
+              | 'DISPENSING'
+              | 'PAUSED'
+              | 'COMPLETED'
+              | 'ERROR'
+          );
+        }
+
+        // Parser para peso: "WEIGHT:<peso>", "weight:<peso>", "weight=<peso>"
+        const weightMatch =
+          lastLine.match(/(?:^|\s)weight\s*:\s*([\d.]+)/i) ||
+          lastLine.match(/^\s*weight\s*=\s*([\d.]+)/i) ||
+          lastLine.match(/^\s*WEIGHT\s*:\s*([\d.]+)/);
+
+        if (weightMatch) {
+          const val = Number(weightMatch[1]);
+          if (!Number.isNaN(val) && val >= 0) {
+            serialContext.setWeightG(val);
           }
         }
       }
     }
-  }, [receivedLines]);
+  }, [receivedLines, serialContext]);
 
   return {
     // Estados de conexão
@@ -128,7 +178,13 @@ export function useSerial(): UseSerialReturn {
     withinTolerance,
 
     // Taxa de dispensa
-    rateGs,
+    rateGs: serialContext.rateGs,
+
+    // Target de dispensa
+    targetG: serialContext.targetG,
+    setTargetG: serialContext.setTargetG,
+    weightG: serialContext.weightG,
+    state: serialContext.state,
 
     // Métodos
     refresh,

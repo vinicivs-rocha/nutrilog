@@ -92,7 +92,7 @@ export default function BlendPage() {
   const [isSending, setIsSending] = useState(false);
 
   // Usar o hook useSerial
-  const { isServerUp, isConnected, portPath, refresh, rateGs, onSendText } =
+  const { isServerUp, isConnected, portPath, refresh, onSendText, setTargetG } =
     useSerial();
 
   // Usar o contexto serial para funcionalidades específicas
@@ -163,16 +163,26 @@ export default function BlendPage() {
     setIsSending(true);
     try {
       const textPayload = buildBlendTextPayload(result);
-      const jsonPayload = buildBlendJson(result);
 
       await onSendText(textPayload);
-      console.info('JSON payload:', jsonPayload);
     } catch (error) {
       console.error('Erro ao enviar para dispensador:', error);
     } finally {
       setIsSending(false);
     }
   }, [result, onSendText]);
+
+  // Função para navegar para página de dispensar
+  const handleGoToDispense = useCallback(() => {
+    // Definir o target baseado no resultado do blend
+    if (result && result.summary.withinTolerance) {
+      const totalWeight = result.summary.totalKg;
+      setTargetG(totalWeight);
+    }
+
+    const params = new URLSearchParams({ device: devicePath ?? '' });
+    router.push(`/dispense?${params.toString()}`);
+  }, [router, devicePath, result, setTargetG]);
 
   // Verificar status do servidor WebSocket
   const checkWebSocketServerStatus = useCallback(async () => {
@@ -277,12 +287,6 @@ export default function BlendPage() {
           </Alert>
         )}
 
-        {typeof rateGs === 'number' && (
-          <p className="text-sm text-muted-foreground mt-1 mb-6">
-            Taxa (somente leitura): {rateGs} g/s
-          </p>
-        )}
-
         {/* TargetsCard */}
         <TargetsCard targets={targets} onTargetsChange={setTargets} />
 
@@ -312,6 +316,7 @@ export default function BlendPage() {
         <ResultsCard
           result={result}
           onSendToDispenser={handleSendToDispenser}
+          onGoToDispense={handleGoToDispense}
           isSending={isSending}
         />
 
