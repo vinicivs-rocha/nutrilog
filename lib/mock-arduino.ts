@@ -10,6 +10,19 @@ export class MockArduinoSerialPort extends EventEmitter {
   private dataInterval: NodeJS.Timeout | null = null;
   private commandHandlers: Map<string, () => string> = new Map();
 
+  // Estado do dispensador simulado
+  private currentWeight: number = 0;
+  private targetWeight: number = 0;
+  private dispensingRate: number = 2.5; // g/s
+  private deviceState:
+    | 'IDLE'
+    | 'DISPENSING'
+    | 'PAUSED'
+    | 'COMPLETED'
+    | 'ERROR' = 'IDLE';
+  private blendItems: Array<Record<string, string>> = [];
+  private lastUpdateTime: number = 0;
+
   constructor(config: SerialConfig) {
     super();
     this.config = config;
@@ -17,25 +30,47 @@ export class MockArduinoSerialPort extends EventEmitter {
   }
 
   private setupCommandHandlers() {
-    // Simular comandos que um Arduino real poderia responder
-    this.commandHandlers.set('ping', () => 'pong');
-    this.commandHandlers.set('status', () => 'OK');
-    this.commandHandlers.set('version', () => 'Arduino Mock v1.0.0');
-    this.commandHandlers.set(
-      'temp',
-      () => `${(20 + Math.random() * 10).toFixed(1)}C`
-    );
-    this.commandHandlers.set(
-      'humidity',
-      () => `${(40 + Math.random() * 20).toFixed(1)}%`
-    );
-    this.commandHandlers.set('led_on', () => 'LED_ON');
-    this.commandHandlers.set('led_off', () => 'LED_OFF');
-    this.commandHandlers.set(
-      'help',
-      () =>
-        'Available commands: ping, status, version, temp, humidity, led_on, led_off, help'
-    );
+    // Comandos do sistema de dispensação
+    this.commandHandlers.set('tare', () => {
+      this.currentWeight = 0;
+      this.deviceState = 'IDLE';
+      return 'ACK:TARE';
+    });
+
+    this.commandHandlers.set('start', () => {
+      if (this.deviceState === 'IDLE' && this.targetWeight > 0) {
+        this.deviceState = 'DISPENSING';
+        this.lastUpdateTime = Date.now();
+        return 'ACK:START';
+      } else if (this.deviceState === 'PAUSED') {
+        this.deviceState = 'DISPENSING';
+        this.lastUpdateTime = Date.now();
+        return 'ACK:START';
+      }
+      return 'ERR:INVALID_STATE:Device not ready to start';
+    });
+
+    this.commandHandlers.set('stop', () => {
+      if (this.deviceState === 'DISPENSING') {
+        this.deviceState = 'IDLE';
+        return 'ACK:STOP';
+      } else if (this.deviceState === 'PAUSED') {
+        this.deviceState = 'IDLE';
+        return 'ACK:STOP';
+      }
+      return 'ERR:INVALID_STATE:Not dispensing';
+    });
+
+    this.commandHandlers.set('ping', () => 'ACK:PING');
+
+    // Comando para pausar dispensação
+    this.commandHandlers.set('pause', () => {
+      if (this.deviceState === 'DISPENSING') {
+        this.deviceState = 'PAUSED';
+        return 'ACK:PAUSE';
+      }
+      return 'ERR:INVALID_STATE:Not dispensing';
+    });
   }
 
   // Simular abertura da porta
@@ -74,17 +109,24 @@ export class MockArduinoSerialPort extends EventEmitter {
 
     // Simular processamento de comando
     setTimeout(() => {
-      const command = data.trim().toLowerCase();
-      const response = this.processCommand(command);
+      const lines = data.trim().split('\n');
 
-      if (response) {
-        // Simular delay de resposta do Arduino
-        setTimeout(
-          () => {
-            this.emit('data', Buffer.from(response + '\n'));
-          },
-          50 + Math.random() * 100
-        );
+      if (lines.length === 1) {
+        // Comando simples
+        const command = lines[0].trim().toLowerCase();
+        const response = this.processCommand(command);
+
+        if (response) {
+          setTimeout(
+            () => {
+              this.emit('data', Buffer.from(response + '\n'));
+            },
+            50 + Math.random() * 100
+          );
+        }
+      } else {
+        // Payload multi-linha (ex: BLEND)
+        this.processMultiLineCommand(lines);
       }
 
       callback?.();
@@ -93,29 +135,78 @@ export class MockArduinoSerialPort extends EventEmitter {
     return true;
   }
 
+  private processMultiLineCommand(lines: string[]) {
+    const firstLine = lines[0].trim().toLowerCase();
+
+    if (firstLine.startsWith('blend v1')) {
+      this.processBlendPayload(lines);
+    }
+  }
+
+  private processBlendPayload(lines: string[]) {
+    // Processar payload de blend
+    const items: Array<Record<string, string>> = [];
+
+    for (const line of lines) {
+      if (line.startsWith('ITEM:')) {
+        // Parse item: ITEM:name|N%:x|P%:y|K%:z|KG:w
+        const itemData = line.substring(5);
+        const parts = itemData.split('|');
+        const item: Record<string, string> = {};
+
+        parts.forEach(part => {
+          const [key, value] = part.split(':');
+          if (key && value !== undefined) {
+            item[key] = value;
+          }
+        });
+
+        if (item.name && item.KG) {
+          items.push(item);
+        }
+      } else if (line.startsWith('TOTAL:')) {
+        // Parse total weight
+        const totalWeight = parseFloat(line.substring(6));
+        if (!isNaN(totalWeight)) {
+          this.targetWeight = totalWeight;
+        }
+      } else if (line === 'END') {
+        break;
+      }
+    }
+
+    this.blendItems = items;
+
+    // Emit acknowledgment
+    setTimeout(() => {
+      this.emit('data', Buffer.from('ACK:BLEND\n'));
+    }, 100);
+  }
+
   private processCommand(command: string): string {
     // Comando direto
     if (this.commandHandlers.has(command)) {
       return this.commandHandlers.get(command)!();
     }
 
-    // Comando com parâmetros (ex: "led 1", "sensor temp")
+    // Comando com parâmetros
     const parts = command.split(' ');
     const baseCommand = parts[0];
 
-    if (baseCommand === 'led') {
-      const state = parts[1];
-      return state === '1' || state === 'on' ? 'LED_ON' : 'LED_OFF';
+    // SET TARGET:<valor>
+    if (baseCommand === 'set' && parts[1] === 'target') {
+      const targetValue = parseFloat(parts[2]);
+      if (!isNaN(targetValue) && targetValue > 0) {
+        this.targetWeight = targetValue;
+        return `ACK:SET_TARGET\nTARGET:${targetValue}`;
+      }
+      return 'ERR:INVALID_VALUE:Target must be a positive number';
     }
 
-    if (baseCommand === 'sensor') {
-      const sensor = parts[1];
-      if (sensor === 'temp') {
-        return `${(20 + Math.random() * 10).toFixed(1)}C`;
-      }
-      if (sensor === 'humidity') {
-        return `${(40 + Math.random() * 20).toFixed(1)}%`;
-      }
+    // BLEND v1 (comando multi-linha)
+    if (baseCommand === 'blend' && parts[1] === 'v1') {
+      this.blendItems = []; // Reset blend items
+      return 'ACK:BLEND';
     }
 
     // Comando não reconhecido
@@ -127,29 +218,47 @@ export class MockArduinoSerialPort extends EventEmitter {
     this.dataInterval = setInterval(
       () => {
         if (this._isOpen) {
-          // Simular dados de sensores a cada 3-5 segundos
-          const dataTypes = ['sensor_data', 'heartbeat', 'status_update'];
-          const randomType =
-            dataTypes[Math.floor(Math.random() * dataTypes.length)];
-
-          let data = '';
-          switch (randomType) {
-            case 'sensor_data':
-              data = `SENSOR:temp=${(20 + Math.random() * 10).toFixed(1)}C,humidity=${(40 + Math.random() * 20).toFixed(1)}%\n`;
-              break;
-            case 'heartbeat':
-              data = `HEARTBEAT:${Date.now()}\n`;
-              break;
-            case 'status_update':
-              data = `STATUS:OK,uptime=${Math.floor(Math.random() * 1000)}s\n`;
-              break;
-          }
-
-          this.emit('data', Buffer.from(data));
+          this.updateDispensingLogic();
+          this.emitDispenserData();
         }
       },
-      3000 + Math.random() * 2000
+      100 // Atualizar a cada 100ms para simulação mais realista
     );
+  }
+
+  private updateDispensingLogic() {
+    if (this.deviceState === 'DISPENSING') {
+      const now = Date.now();
+      const deltaTime = (now - this.lastUpdateTime) / 1000; // segundos
+
+      if (deltaTime > 0) {
+        // Incrementar peso baseado na taxa de dispensação
+        const weightIncrease = this.dispensingRate * deltaTime;
+        this.currentWeight += weightIncrease;
+        this.lastUpdateTime = now;
+
+        // Verificar se atingiu o target
+        if (this.currentWeight >= this.targetWeight) {
+          this.currentWeight = this.targetWeight;
+          this.deviceState = 'COMPLETED';
+        }
+      }
+    } else if (this.deviceState === 'PAUSED') {
+      // Durante pausa, não incrementar peso mas manter timestamp atualizado
+      this.lastUpdateTime = Date.now();
+    }
+  }
+
+  private emitDispenserData() {
+    const data =
+      [
+        `WEIGHT:${this.currentWeight.toFixed(2)}`,
+        `RATE:${this.dispensingRate.toFixed(1)}`,
+        `TARGET:${this.targetWeight.toFixed(2)}`,
+        `STATE:${this.deviceState}`,
+      ].join('\n') + '\n';
+
+    this.emit('data', Buffer.from(data));
   }
 
   private stopDataSimulation() {
@@ -162,6 +271,27 @@ export class MockArduinoSerialPort extends EventEmitter {
   // Propriedades para compatibilidade com SerialPort
   public get isOpen(): boolean {
     return this._isOpen;
+  }
+
+  // Métodos para obter estado atual do dispensador
+  public getCurrentWeight(): number {
+    return this.currentWeight;
+  }
+
+  public getTargetWeight(): number {
+    return this.targetWeight;
+  }
+
+  public getDeviceState(): string {
+    return this.deviceState;
+  }
+
+  public getDispensingRate(): number {
+    return this.dispensingRate;
+  }
+
+  public getBlendItems(): Array<Record<string, string>> {
+    return this.blendItems;
   }
 
   // Simular erro ocasional
