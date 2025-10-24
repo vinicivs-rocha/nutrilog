@@ -6,17 +6,24 @@ export function ControlsBar({
   onTare,
   onStart,
   onStop,
+  onCalibrate,
 }: {
   state: string;
   disabled: boolean;
   onTare: () => void;
   onStart: () => void;
   onStop: () => void;
+  onCalibrate: () => void;
   target: number;
 }) {
   return (
     <div className="flex flex-wrap items-center gap-3 justify-center">
-      <Button variant="outline" onClick={onTare} disabled={disabled}>
+      <Button
+        variant="outline"
+        onClick={onTare}
+        disabled={disabled}
+        onDoubleClick={onCalibrate}
+      >
         Tare
       </Button>
       {state === 'DISPENSING' ? (

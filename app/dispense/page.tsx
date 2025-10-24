@@ -27,6 +27,7 @@ function DispensePageContent() {
   const onTare = () => onSendText(Commands.tare());
   const onStart = () => onSendText(Commands.start());
   const onStop = () => onSendText(Commands.stop());
+  const onCalibrate = () => onSendText(Commands.calibrate());
 
   return (
     <div className="max-w-5xl mx-auto px-4 md:px-6 py-6 md:py-8 space-y-6 md:space-y-8">
@@ -46,6 +47,7 @@ function DispensePageContent() {
           onTare={onTare}
           onStart={onStart}
           onStop={onStop}
+          onCalibrate={onCalibrate}
           target={targetG}
         />
         <EventsLog lines={receivedLines} />

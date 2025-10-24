@@ -88,6 +88,11 @@ export class MockArduinoSerialPort extends EventEmitter {
       }
       return 'ERR:INVALID_STATE:Not dispensing';
     });
+
+    this.commandHandlers.set('calibrate', () => {
+      this.deviceState = 'IDLE';
+      return 'ACK:CALIBRATE';
+    });
   }
 
   // Simular abertura da porta
