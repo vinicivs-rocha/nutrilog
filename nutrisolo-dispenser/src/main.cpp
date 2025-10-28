@@ -10,105 +10,87 @@ void processSerialCommands();
 
 FastAccelStepperEngine engine;
 FastAccelStepper *stepperX;
-long max_speed = 1500;
+const uint16_t max_speed = 1500;
 bool runallowed = false;
 
 HX711_ADC LoadCell(11, 12);
 
-int state = 0;
+uint8_t state = 0;
 float setpoint = 0.0;
-float current_weight = 0.0; // Gross weight
-unsigned long timer = 0;
-float med_speed = max_speed / 3;
-float low_speed = max_speed / 10;
-float very_low_speed = max_speed / 20;
-float ultra_low_speed = max_speed / 30;
+float current_weight = 0.0;
+uint32_t timer = 0;
+const uint16_t med_speed = max_speed / 3;
+const uint16_t low_speed = max_speed / 10;
+const uint16_t very_low_speed = max_speed / 20;
+const uint16_t ultra_low_speed = max_speed / 30;
 
-// Serial command variables
-String inputString = "";
-boolean stringComplete = false;
-boolean auto_mode = false;
-unsigned long t, z;
-unsigned long lastProcessLog = 0;
-unsigned long lastWeightLog = 0;
-unsigned long lastLoopLog = 0;
+// Serial command variables - using char array instead of String
+char inputBuffer[32];
+uint8_t inputIndex = 0;
+bool stringComplete = false;
+bool auto_mode = false;
+uint32_t t, z;
+uint32_t lastProcessLog = 0;
+uint32_t lastWeightLog = 0;
+uint32_t lastLoopLog = 0;
 
-volatile boolean newDataReady = false;
+volatile bool newDataReady = false;
 
-String current_status = "Init";
+// Status strings as const char* to save memory
+const char* current_status = "Init";
 
 // Function to map internal states to parser-compatible states
-String getParserState() {
+const char* getParserState() {
   switch (state) {
     case 0: return "IDLE";
-    case 1: case 2: return "TARING";  // Taring and waiting for taring
+    case 1: case 2: return "TARING";
     case 4: case 41: case 50: case 51: case 52: case 60: case 61: case 62: case 70: case 71: case 72: return "DISPENSING";
-    case 100: case 101: case 102: case 103: case 104: case 106: return "CALIBRATING";  // Calibration
+    case 100: case 101: case 102: case 103: case 104: case 106: return "CALIBRATING";
     default: return "ERROR";
   }
 }
 
-// New variables for calibration
-float grams_per_step = 0.0001; // Default initial value (adjust after tests)
-const int calib_steps = 400; // Number of steps for calibration
+// Calibration variables
+float grams_per_step = 0.0001;
+const uint16_t calib_steps = 400;
 float initial_weight = 0.0;
 bool calibration_done = false;
-int calib_count = 0;
+uint8_t calib_count = 0;
 float calib_sums = 0.0;
-
-// For optimized serial output
-static String last_current_status = "";
 
 void setup() {
   Serial.begin(57600);
-  Serial.println("Setup started");
-
-  // Serial communication setup
-  inputString.reserve(50);
-
-  Serial.println("System: Initializing...");
-
-  float calValue = 36160;
+  
+  // Initialize input buffer
+  memset(inputBuffer, 0, sizeof(inputBuffer));
+  
+  // LoadCell setup
+  const float calValue = 36160.0f;
   LoadCell.begin();
-  Serial.println("LoadCell.begin() done");
-
-  long stabilisingtime = 2000;
-  LoadCell.start(stabilisingtime);
-  if (LoadCell.getTareTimeoutFlag()) {
-    Serial.println("Tare timeout");
-  } else {
+  LoadCell.start(2000);
+  
+  if (!LoadCell.getTareTimeoutFlag()) {
     LoadCell.setCalFactor(calValue);
-    Serial.println("Calibration set");
   }
+  
+  // Wait for LoadCell update with timeout
+  uint32_t startTime = millis();
+  while (!LoadCell.update() && (millis() - startTime < 5000));
 
-  unsigned long startTime = millis();
-  while (!LoadCell.update() && millis() - startTime < 5000);  // Timeout after 5 seconds
-  if (millis() - startTime >= 5000) {
-    Serial.println("Timeout waiting for LoadCell update");
-  } else {
-    Serial.println("LoadCell.update() successful");
-  }
-
-  Serial.println("Setup completed successfully");
-
+  // Initialize FastAccelStepper
   engine = FastAccelStepperEngine();
   engine.init();
-  stepperX = engine.stepperConnectToPin(6);  // STEP pin on D6
-  if (stepperX == NULL) {
-    Serial.println("Error connecting stepper");
-  } else {
-    stepperX->setDirectionPin(4);
-    stepperX->setEnablePin(2, true); // low active
+  stepperX = engine.stepperConnectToPin(9);
+  
+  if (stepperX != NULL) {
+    stepperX->setDirectionPin(8);
+    stepperX->setEnablePin(7, true);
     stepperX->setAutoEnable(true);
     stepperX->setSpeedInHz(max_speed);
-    stepperX->setAcceleration(150000);  // Reduced to 150000 for more precision and less overshoot
-    Serial.println("FastAccelStepper initialized on pin 6");
-
+    stepperX->setAcceleration(150000);
+    
     attachInterrupt(digitalPinToInterrupt(11), dataReadyISR, FALLING);
-    Serial.println("Interrupt attached");
-
-    Serial.println("Setup completed");
-    z = millis();  // Initialize z so that Update starts immediately
+    z = millis();
   }
 }
 
@@ -121,131 +103,131 @@ void dataReadyISR() {
 void filters() {
   if (newDataReady) {
     if (millis() > t) {
-      float loadcelldata = LoadCell.getData();
-      current_weight = loadcelldata;  // Raw value without filter
-      newDataReady = 0;
+      current_weight = LoadCell.getData();
+      newDataReady = false;
       t = millis();
-      if (millis() > lastWeightLog + 1000) {  // Log weight every 1s
-        Serial.print("WEIGHT:");
+      if (millis() > lastWeightLog + 1000) {
+        Serial.print(F("WEIGHT:"));
         Serial.println(current_weight, 3);
         lastWeightLog = millis();
       }
     }
   }
 
-  // Process serial commands
   processSerialCommands();
 }
 
 void processSerialCommands() {
-  while (Serial.available()) {
-    char inChar = (char)Serial.read();
+  while (Serial.available() && inputIndex < sizeof(inputBuffer) - 1) {
+    char inChar = Serial.read();
     
-    if (inChar == '\n') {
+    if (inChar == '\n' || inChar == '\r') {
+      inputBuffer[inputIndex] = '\0';
       stringComplete = true;
     } else {
-      inputString += inChar;
+      inputBuffer[inputIndex++] = inChar;
     }
   }
 
   if (stringComplete) {
-    inputString.trim();
+    // Trim whitespace
+    while (inputIndex > 0 && (inputBuffer[inputIndex-1] == ' ' || inputBuffer[inputIndex-1] == '\t')) {
+      inputBuffer[--inputIndex] = '\0';
+    }
     
-    if (inputString == "start") {
+    if (strcmp(inputBuffer, "start") == 0) {
       if (state == 0) {
         state = 1;
-        Serial.println("ACK:start");
+        Serial.println(F("ACK:start"));
       } else {
-        Serial.println("ERR:BUSY");
+        Serial.println(F("ERR:BUSY"));
       }
     }
-    else if (inputString == "stop") {
+    else if (strcmp(inputBuffer, "stop") == 0) {
       runallowed = false;
-      stepperX->stopMove();
+      if (stepperX) stepperX->stopMove();
       state = 0;
       current_status = "Stopped";
-      Serial.println("ACK:stop");
+      Serial.println(F("ACK:stop"));
     }
-    else if (inputString == "tare") {
+    else if (strcmp(inputBuffer, "tare") == 0) {
       LoadCell.tare();
       runallowed = false;
-      stepperX->stopMove();
+      if (stepperX) stepperX->stopMove();
       state = 0;
       current_status = "Tare/Reset";
       calibration_done = false;
-      Serial.println("ACK:tare");
+      Serial.println(F("ACK:tare"));
     }
-    else if (inputString == "calib") {
+    else if (strcmp(inputBuffer, "CALIBRATE") == 0) {
       LoadCell.tare();
       state = 100;
       current_status = "Calib";
-      Serial.println("ACK:calib");
+      Serial.println(F("ACK:CALIBRATE"));
     }
-    else if (inputString.startsWith("TARGET:")) {
-      float newSetpoint = inputString.substring(7).toFloat();
+    else if (strncmp(inputBuffer, "TARGET:", 7) == 0) {
+      float newSetpoint = atof(inputBuffer + 7);
       if (newSetpoint >= 0 && newSetpoint <= 100) {
         setpoint = newSetpoint;
-        Serial.println("ACK:TARGET");
-        Serial.print("TARGET:");
+        Serial.println(F("ACK:TARGET"));
+        Serial.print(F("TARGET:"));
         Serial.println(setpoint, 3);
       } else {
-        Serial.println("ERR:INVALID_VALUE");
+        Serial.println(F("ERR:INVALID_VALUE"));
       }
     }
-    else if (inputString == "auto1") {
+    else if (strcmp(inputBuffer, "auto1") == 0) {
       auto_mode = true;
-      Serial.println("ACK:auto1");
+      Serial.println(F("ACK:auto1"));
     }
-    else if (inputString == "auto0") {
+    else if (strcmp(inputBuffer, "auto0") == 0) {
       auto_mode = false;
-      Serial.println("ACK:auto0");
+      Serial.println(F("ACK:auto0"));
     }
-    else if (inputString == "stat") {
-      Serial.print("STATE:");
+    else if (strcmp(inputBuffer, "stat") == 0) {
+      Serial.print(F("STATE:"));
       Serial.println(getParserState());
-      Serial.print("WEIGHT:");
+      Serial.print(F("WEIGHT:"));
       Serial.println(current_weight, 3);
-      Serial.print("TARGET:");
+      Serial.print(F("TARGET:"));
       Serial.println(setpoint, 3);
-      if (stepperX->isRunning()) {
-        float current_speed = stepperX->getCurrentSpeedInMilliHz() / 1000.0;
-        float rate = (current_speed * grams_per_step);
-        Serial.print("RATE:");
+      if (stepperX && stepperX->isRunning()) {
+        float current_speed = stepperX->getCurrentSpeedInMilliHz() / 1000.0f;
+        float rate = current_speed * grams_per_step;
+        Serial.print(F("RATE:"));
         Serial.println(rate, 3);
       }
     }
-    else if (inputString == "help") {
-      Serial.println("start,stop,tare,calib,TARGET:<val>,auto1,auto0,stat,help");
+    else if (strcmp(inputBuffer, "help") == 0) {
+      Serial.println(F("start,stop,tare,calib,TARGET:<val>,auto1,auto0,stat,help"));
     }
     else {
-      Serial.println("ERR:UNKNOWN_COMMAND");
+      Serial.println(F("ERR:UNKNOWN_COMMAND"));
     }
     
-    inputString = "";
+    // Reset buffer
+    inputIndex = 0;
+    inputBuffer[0] = '\0';
     stringComplete = false;
   }
 }
 
 void Process() {
-  if (millis() > lastProcessLog + 2000) {  // Log state every 2 seconds
-    Serial.print("Current state ");
-    Serial.print(state);
-    Serial.print(" - ");
-    Serial.println(current_status);
+  if (millis() > lastProcessLog + 2000) {
     lastProcessLog = millis();
   }
 
-  float fast_pct = min(0.95f, max(0.80f, 0.80f + (setpoint / 3.0f) * 0.15f));
-  float med_pct = 0.97f;
-  float slow_pct = 0.995f;
-  float tolerance = 0.005f;
+  // Pre-calculate percentages as constants
+  const float fast_pct = min(0.95f, max(0.80f, 0.80f + (setpoint / 3.0f) * 0.15f));
+  const float med_pct = 0.97f;
+  const float slow_pct = 0.995f;
+  const float tolerance = 0.005f;
 
   switch (state) {
     case 0: // Waiting
-      current_status = "Wait" + String(auto_mode ? "A" : "");
+      current_status = auto_mode ? "WaitA" : "Wait";
       if (auto_mode && current_weight > -0.5) {
         state = 1;
-        Serial.println("Process starting (auto mode)");
       }
       break;
 
@@ -254,13 +236,11 @@ void Process() {
       LoadCell.tare();
       timer = millis() + 2000;
       state = 2;
-      Serial.println("Taring in progress");
       break;
 
     case 2: // Waiting for taring to finish
       if (LoadCell.getTareStatus() || millis() > timer) {
-        state = 4;  // Calibration is now separate, go directly to dosing
-        Serial.println("Taring finished, proceeding to dosing (calib separate)");
+        state = 4;
       }
       break;
 
@@ -268,23 +248,24 @@ void Process() {
       current_status = "Fast";
       float target_fast = setpoint * fast_pct;
       float remaining_grams = target_fast - current_weight;
-      long estimated_steps = (long)(remaining_grams / grams_per_step);
-      long fast_speed = (setpoint < 0.5) ? max_speed / 2 : max_speed;
+      int32_t estimated_steps = (int32_t)(remaining_grams / grams_per_step);
+      uint16_t fast_speed = (setpoint < 0.5f) ? max_speed / 2 : max_speed;
       if (current_weight >= target_fast) {
-        stepperX->stopMove();
+        if (stepperX) stepperX->stopMove();
         runallowed = false;
         timer = millis() + 500;
         state = 41;
       } else if (estimated_steps > 0) {
-        stepperX->setSpeedInHz(fast_speed);
-        stepperX->move(estimated_steps);
+        if (stepperX) {
+          stepperX->setSpeedInHz(fast_speed);
+          stepperX->move(estimated_steps);
+        }
         runallowed = true;
-        Serial.println("Estimated steps to fast_pct: " + String(estimated_steps));
       }
-      if (!stepperX->isRunning() || current_weight >= target_fast) {
-        stepperX->stopMove();
+      if (!stepperX || !stepperX->isRunning() || current_weight >= target_fast) {
+        if (stepperX) stepperX->stopMove();
         runallowed = false;
-        timer = millis() + 500;  // Longer stabilization
+        timer = millis() + 500;
         state = 41;
       }
       break;
@@ -293,7 +274,6 @@ void Process() {
     case 41: // Stabilization after fast
       if (millis() > timer) {
         state = 50;
-        Serial.println("Stabilization after fast finished, proceeding to med slow");
       }
       break;
 
@@ -308,10 +288,12 @@ void Process() {
         state = 60;
         break;
       }
-      long burst_steps = (long)(remaining / grams_per_step * 0.8);
-      burst_steps = max(5L, min(20L, burst_steps));
-      stepperX->setSpeedInHz(med_speed);
-      stepperX->move(burst_steps);
+      int32_t burst_steps = (int32_t)(remaining / grams_per_step * 0.8f);
+      burst_steps = max(5, min(20, burst_steps));
+      if (stepperX) {
+        stepperX->setSpeedInHz(med_speed);
+        stepperX->move(burst_steps);
+      }
       runallowed = true;
       state = 51;
       break;
@@ -319,7 +301,7 @@ void Process() {
 
     case 51: // Wait after med burst
       current_status = "MedSlw";
-      if (stepperX->isRunning()) {
+      if (stepperX && stepperX->isRunning()) {
         break;
       }
       runallowed = false;
@@ -375,7 +357,7 @@ void Process() {
       current_status = "VSlow";
       if (current_weight >= setpoint - tolerance) {
         state = 0;
-        Serial.println("Weight reached, back to waiting");
+        Serial.println(F("Weight reached, back to waiting"));
         break;
       }
       float remaining_vslow = setpoint - tolerance - current_weight;
@@ -417,13 +399,13 @@ void Process() {
       calib_count = 0;
       calib_sums = 0.0;
       state = 101;
-      Serial.println("Taring for standalone calibration");
+      Serial.println(F("Taring for standalone calibration"));
       break;
 
     case 101: // Waiting for calib taring to finish
       if (LoadCell.getTareStatus() || millis() > timer) {
         state = 102;
-        Serial.println("Calib taring finished");
+        Serial.println(F("Calib taring finished"));
       }
       break;
 
@@ -434,7 +416,10 @@ void Process() {
       runallowed = true;
       timer = millis() + 5000;
       state = 103;
-      Serial.println("Calibration burst started: " + String(calib_steps) + " steps, count: " + String(calib_count + 1));
+      Serial.print(F("Calibration burst started: "));
+      Serial.print(calib_steps);
+      Serial.print(F(" steps, count: "));
+      Serial.println(calib_count + 1);
       break;
 
     case 103: // Waiting for move end + stabilization
@@ -450,10 +435,10 @@ void Process() {
         float delta_weight = current_weight - initial_weight;
         if (delta_weight > 0) {
           calib_sums += delta_weight / calib_steps;
-          Serial.print("Burst done, grams/step = ");
+          Serial.print(F("Burst done, grams/step = "));
           Serial.println(delta_weight / calib_steps, 6);
         } else {
-          Serial.println("Burst failed: no weight change");
+          Serial.println(F("Burst failed: no weight change"));
         }
         calib_count++;
         if (calib_count < 3) {
@@ -461,12 +446,12 @@ void Process() {
           state = 106;
         } else {
           grams_per_step = calib_sums / 3.0;
-          Serial.print("Calibration average grams/step = ");
+          Serial.print(F("Calibration average grams/step = "));
           Serial.println(grams_per_step, 6);
           calibration_done = true;
-          state = 0;  // Reset to waiting
+          state = 0;
           current_status = "Wait";
-          Serial.println("Calibration finished, back to waiting");
+          Serial.println(F("Calibration finished, back to waiting"));
         }
       }
       break;
@@ -483,41 +468,31 @@ void loop() {
   filters();
   Process();
   Update();
-  // Log to confirm the loop is running, every 5s to reduce
-  if (millis() > lastLoopLog + 5000) {
-    Serial.println("Loop is running");
-    lastLoopLog = millis();
-  }
 }
 
 void Update() {
   if (millis() > z + 1000) {  // Update every 1 second
-    // Send parser-compatible status updates
-    Serial.print("STATE:");
-    Serial.println(getParserState());
+    // Serial.print(F("STATE:"));
+    // Serial.println(getParserState());
     
-    // Send weight update
-    Serial.print("WEIGHT:");
-    Serial.println(current_weight, 3);
+    // Serial.print(F("WEIGHT:"));
+    // Serial.println(current_weight, 3);
     
-    // Send target if set
-    if (setpoint > 0) {
-      Serial.print("TARGET:");
-      Serial.println(setpoint, 3);
-    }
+    // if (setpoint > 0) {
+    //   Serial.print(F("TARGET:"));
+    //   Serial.println(setpoint, 3);
+    // }
     
-    // Send rate if dispensing
-    if (stepperX->isRunning()) {
-      float current_speed = stepperX->getCurrentSpeedInMilliHz() / 1000.0;
-      float rate = (current_speed * grams_per_step);
-      Serial.print("RATE:");
-      Serial.println(rate, 3);
-    }
+    // if (stepperX && stepperX->isRunning()) {
+    //   float current_speed = stepperX->getCurrentSpeedInMilliHz() / 1000.0f;
+    //   float rate = current_speed * grams_per_step;
+    //   Serial.print(F("RATE:"));
+    //   Serial.println(rate, 3);
+    // }
     
-    // Send calibration warning if needed
-    if (!calibration_done && state == 0) {
-      Serial.println("ERR:CALIBRATION_NEEDED");
-    }
+    // if (!calibration_done && state == 0) {
+    //   Serial.println(F("ERR:CALIBRATION_NEEDED"));
+    // }
     
     z = millis();
   }
