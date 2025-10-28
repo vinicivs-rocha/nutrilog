@@ -2,38 +2,10 @@ import { BlendSolveResult } from '@/types/blend';
 
 /**
  * Constrói payload de texto para dispositivo serial
- * Formato: BLEND v1\nCOUNT:n\nITEM:...\nTARGET:...\nTOTAL:...\nEND
+ * Formato: TARGET:...\n
  */
 export function buildBlendTextPayload(result: BlendSolveResult): string {
-  const lines: string[] = [];
-
-  // Header
-  lines.push('BLEND v1');
-
-  // Count
-  lines.push(`COUNT:${result.items.length}`);
-
-  // Items
-  result.items.forEach(item => {
-    if (item.qtyKg > 0) {
-      lines.push(
-        `ITEM:${item.name}|N%:${item.qtyKg > 0 ? ((item.contribN / item.qtyKg) * 100).toFixed(1) : 0}|P%:${item.qtyKg > 0 ? ((item.contribP2O5 / item.qtyKg) * 100).toFixed(1) : 0}|K%:${item.qtyKg > 0 ? ((item.contribK2O / item.qtyKg) * 100).toFixed(1) : 0}|KG:${item.qtyKg.toFixed(2)}`
-      );
-    }
-  });
-
-  // Target
-  lines.push(
-    `TARGET:N=${result.summary.achieved.N.toFixed(2)},P2O5=${result.summary.achieved.P2O5.toFixed(2)},K2O=${result.summary.achieved.K2O.toFixed(2)}`
-  );
-
-  // Total
-  lines.push(`TOTAL:${result.summary.totalKg.toFixed(2)}`);
-
-  // End
-  lines.push('END');
-
-  return lines.join('\n');
+  return `TARGET:${result.summary.totalKg.toFixed(2)}\n`;
 }
 
 /**

@@ -4,7 +4,14 @@ export type ParsedMsg =
   | { type: 'target'; grams: number }
   | {
       type: 'state';
-      value: 'IDLE' | 'DISPENSING' | 'PAUSED' | 'COMPLETED' | 'ERROR';
+      value:
+        | 'IDLE'
+        | 'DISPENSING'
+        | 'TARING'
+        | 'PAUSED'
+        | 'COMPLETED'
+        | 'ERROR'
+        | 'CALIBRATING';
     }
   | { type: 'ack'; cmd: string }
   | { type: 'err'; code?: string; message?: string }
@@ -28,9 +35,11 @@ export function parseLine(line: string): ParsedMsg {
       value: t.split(':')[1]?.trim().toUpperCase() as
         | 'IDLE'
         | 'DISPENSING'
+        | 'TARING'
         | 'PAUSED'
         | 'COMPLETED'
-        | 'ERROR',
+        | 'ERROR'
+        | 'CALIBRATING',
     };
   if (/^ACK:/i.test(t))
     return { type: 'ack', cmd: t.split(':')[1]?.trim() ?? '' };
