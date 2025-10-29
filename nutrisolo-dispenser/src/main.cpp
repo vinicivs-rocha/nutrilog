@@ -135,29 +135,29 @@ void processSerialCommands() {
       inputBuffer[--inputIndex] = '\0';
     }
     
-    if (strcmp(inputBuffer, "start") == 0) {
+    if (strcmp(inputBuffer, "START") == 0) {
       if (state == 0) {
         state = 1;
-        Serial.println(F("ACK:start"));
+        Serial.println(F("ACK:START"));
       } else {
         Serial.println(F("ERR:BUSY"));
       }
     }
-    else if (strcmp(inputBuffer, "stop") == 0) {
+    else if (strcmp(inputBuffer, "STOP") == 0) {
       runallowed = false;
       if (stepperX) stepperX->stopMove();
       state = 0;
       current_status = "Stopped";
-      Serial.println(F("ACK:stop"));
+      Serial.println(F("ACK:STOP"));
     }
-    else if (strcmp(inputBuffer, "tare") == 0) {
+    else if (strcmp(inputBuffer, "TARE") == 0) {
       LoadCell.tare();
       runallowed = false;
       if (stepperX) stepperX->stopMove();
       state = 0;
       current_status = "Tare/Reset";
       calibration_done = false;
-      Serial.println(F("ACK:tare"));
+      Serial.println(F("ACK:TARE"));
     }
     else if (strcmp(inputBuffer, "CALIBRATE") == 0) {
       LoadCell.tare();
