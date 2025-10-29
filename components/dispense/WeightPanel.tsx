@@ -70,7 +70,15 @@ export function WeightPanel({
           Meta: {target.toFixed(1)} g
         </p>
         <div className="flex justify-center">
-          <Badge variant={state === 'DISPENSING' ? 'default' : 'secondary'}>
+          <Badge
+            variant={
+              state === 'DISPENSING'
+                ? 'default'
+                : state === 'CALIBRATION NEEDED'
+                  ? 'destructive'
+                  : 'secondary'
+            }
+          >
             {state}
           </Badge>
         </div>

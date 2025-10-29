@@ -11,7 +11,8 @@ export type ParsedMsg =
         | 'PAUSED'
         | 'COMPLETED'
         | 'ERROR'
-        | 'CALIBRATING';
+        | 'CALIBRATING'
+        | 'CALIBRATION NEEDED';
     }
   | { type: 'ack'; cmd: string }
   | { type: 'err'; code?: string; message?: string }
@@ -39,7 +40,8 @@ export function parseLine(line: string): ParsedMsg {
         | 'PAUSED'
         | 'COMPLETED'
         | 'ERROR'
-        | 'CALIBRATING',
+        | 'CALIBRATING'
+        | 'CALIBRATION NEEDED',
     };
   if (/^ACK:/i.test(t))
     return { type: 'ack', cmd: t.split(':')[1]?.trim() ?? '' };
