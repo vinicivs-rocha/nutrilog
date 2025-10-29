@@ -13,7 +13,7 @@ FastAccelStepper *stepperX;
 const uint16_t max_speed = 1500;
 bool runallowed = false;
 
-HX711_ADC LoadCell(11, 12);
+HX711_ADC LoadCell(3, 4);
 
 uint8_t state = 0;
 float setpoint = 0.0;
@@ -65,7 +65,7 @@ void setup() {
   memset(inputBuffer, 0, sizeof(inputBuffer));
   
   // LoadCell setup
-  const float calValue = 36160.0f;
+  const float calValue = 375.0f;
   LoadCell.begin();
   LoadCell.start(2000);
   
@@ -74,8 +74,8 @@ void setup() {
   }
   
   // Wait for LoadCell update with timeout
-  uint32_t startTime = millis();
-  while (!LoadCell.update() && (millis() - startTime < 5000));
+  // uint32_t startTime = millis();
+  while (!LoadCell.update());
 
   // Initialize FastAccelStepper
   engine = FastAccelStepperEngine();
@@ -89,7 +89,7 @@ void setup() {
     stepperX->setSpeedInHz(max_speed);
     stepperX->setAcceleration(150000);
     
-    attachInterrupt(digitalPinToInterrupt(11), dataReadyISR, FALLING);
+    attachInterrupt(digitalPinToInterrupt(3), dataReadyISR, FALLING);
     z = millis();
   }
 }
@@ -471,12 +471,9 @@ void loop() {
 }
 
 void Update() {
-  if (millis() > z + 1000) {  // Update every 1 second
+  if (millis() > z + 1000) {  // Update every 1 second    
     // Serial.print(F("STATE:"));
     // Serial.println(getParserState());
-    
-    // Serial.print(F("WEIGHT:"));
-    // Serial.println(current_weight, 3);
     
     // if (setpoint > 0) {
     //   Serial.print(F("TARGET:"));
