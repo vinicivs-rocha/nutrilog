@@ -13,6 +13,11 @@ FastAccelStepper *stepperX;
 const uint16_t max_speed = 1500;
 bool runallowed = false;
 
+// Direction pin configuration
+// If motor rotates in wrong direction, change FORWARD_DIRECTION to HIGH (or invert setDirectionPin parameter)
+const uint8_t DIRECTION_PIN = 8;
+const bool FORWARD_DIRECTION = HIGH; // LOW = forward/dispensing, HIGH = reverse
+
 HX711_ADC LoadCell(3, 4);
 
 uint8_t state = 0;
@@ -26,6 +31,9 @@ const uint16_t med_speed = max_speed / 3;
 const uint16_t low_speed = max_speed / 10;
 const uint16_t very_low_speed = max_speed / 20;
 const uint16_t ultra_low_speed = max_speed / 30;
+
+// Burst timing configuration
+const uint32_t BURST_DURATION_MS = 2000; // 2 seconds of dispensing per burst
 
 // Serial command variables - using char array instead of String
 char inputBuffer[32];
@@ -58,9 +66,18 @@ const char* getParserState() {
   switch (state) {
     case 0: return "IDLE";
     case 1: case 2: return "TARING";
-    case 4: case 41: case 50: case 51: case 52: case 60: case 61: case 62: case 70: case 71: case 72: return "DISPENSING";
+    case 4: case 40: case 41: case 50: case 51: case 52: case 60: case 61: case 62: case 70: case 71: case 72: return "DISPENSING";
     case 100: case 101: case 102: case 103: case 104: case 106: return "CALIBRATING";
     default: return "ERROR";
+  }
+}
+
+// Helper function to ensure correct direction before movement
+// This must be called before every move() to prevent reverse direction
+void ensureForwardDirection() {
+  if (stepperX) {
+    // Force direction pin to forward direction
+    digitalWrite(DIRECTION_PIN, FORWARD_DIRECTION);
   }
 }
 
@@ -89,10 +106,17 @@ void setup() {
   // Initialize FastAccelStepper
   engine = FastAccelStepperEngine();
   engine.init();
+  
+  // Configure direction pin BEFORE connecting stepper
+  pinMode(DIRECTION_PIN, OUTPUT);
+  digitalWrite(DIRECTION_PIN, FORWARD_DIRECTION); // Set initial direction (forward/dispensing direction)
+  
   stepperX = engine.stepperConnectToPin(9);
   
   if (stepperX != NULL) {
-    stepperX->setDirectionPin(8);
+    // Configure direction pin: false = LOW means forward, true = HIGH means forward
+    // If motor rotates backwards, invert this: use !FORWARD_DIRECTION
+    stepperX->setDirectionPin(DIRECTION_PIN, (FORWARD_DIRECTION == HIGH));
     stepperX->setEnablePin(7, true);
     stepperX->setAutoEnable(true);
     stepperX->setSpeedInHz(max_speed);
@@ -191,7 +215,6 @@ void processSerialCommands() {
       if (stepperX) stepperX->stopMove();
       state = 0;
       current_status = "Tare/Reset";
-      calibration_done = false;
       Serial.println(F("ACK:TARE"));
     }
     else if (strcmp(inputBuffer, "CALIBRATE") == 0) {
@@ -279,32 +302,46 @@ void Process() {
       }
       break;
 
-    case 4: { // Fast dosing estimated up to fast_pct
+    case 4: { // Fast dosing with 2s bursts up to fast_pct
       current_status = "Fast";
       float target_fast = setpoint * fast_pct;
-      float remaining_grams = target_fast - filtered_weight;
-      int32_t estimated_steps = (int32_t)(remaining_grams / grams_per_step);
-      uint16_t fast_speed = (setpoint < 0.5f) ? max_speed / 2 : max_speed;
+      
       if (filtered_weight >= target_fast) {
         if (stepperX) stepperX->stopMove();
         runallowed = false;
         timer = millis() + 500;
         state = 41;
-      } else if (estimated_steps > 0) {
-        if (stepperX) {
-          stepperX->setSpeedInHz(fast_speed);
-          stepperX->move(estimated_steps);
-        }
+      } else if (stepperX && !stepperX->isRunning()) {
+        // Start a 2 second burst
+        uint16_t fast_speed = (setpoint < 0.5f) ? max_speed / 2 : max_speed;
+        // Calculate steps for 2 seconds at current speed
+        int32_t burst_steps = (int32_t)((fast_speed * BURST_DURATION_MS) / 1000);
+        ensureForwardDirection();
+        stepperX->setSpeedInHz(abs(fast_speed));
+        stepperX->move(abs(burst_steps));
         runallowed = true;
+        timer = millis() + BURST_DURATION_MS; // Timer to stop after 2 seconds
+        state = 40; // Move to waiting state during burst
       }
-      if (!stepperX || !stepperX->isRunning() || filtered_weight >= target_fast) {
+      break;
+    }
+
+    case 40: // Waiting during fast burst (2 seconds)
+      current_status = "Fast";
+      if (filtered_weight >= setpoint * fast_pct) {
+        // Target reached during burst, stop immediately
+        if (stepperX) stepperX->stopMove();
+        runallowed = false;
+        timer = millis() + 500;
+        state = 41;
+      } else if (millis() >= timer) {
+        // 2 seconds elapsed, stop and wait for stabilization
         if (stepperX) stepperX->stopMove();
         runallowed = false;
         timer = millis() + 500;
         state = 41;
       }
       break;
-    }
 
     case 41: // Stabilization after fast
       if (millis() > timer) {
@@ -312,36 +349,41 @@ void Process() {
       }
       break;
 
-    case 50: { // Med slow burst
+    case 50: { // Med slow burst (2 seconds)
       current_status = "MedSlw";
       if (filtered_weight >= setpoint * med_pct) {
         state = 60;
         break;
       }
-      float remaining = setpoint * med_pct - filtered_weight;
-      if (remaining <= 0) {
-        state = 60;
-        break;
+      if (stepperX && !stepperX->isRunning()) {
+        // Start a 2 second burst
+        // Calculate steps for 2 seconds at med speed
+        int32_t burst_steps = (int32_t)((med_speed * BURST_DURATION_MS) / 1000);
+        ensureForwardDirection();
+        stepperX->setSpeedInHz(abs(med_speed));
+        stepperX->move(abs(burst_steps));
+        runallowed = true;
+        timer = millis() + BURST_DURATION_MS; // Timer to stop after 2 seconds
+        state = 51; // Move to waiting state during burst
       }
-      int32_t burst_steps = (int32_t)(remaining / grams_per_step * 0.8f);
-      burst_steps = max(5, min(20, burst_steps));
-      if (stepperX) {
-        stepperX->setSpeedInHz(med_speed);
-        stepperX->move(burst_steps);
-      }
-      runallowed = true;
-      state = 51;
       break;
     }
 
-    case 51: // Wait after med burst
+    case 51: // Wait during med burst (2 seconds)
       current_status = "MedSlw";
-      if (stepperX && stepperX->isRunning()) {
-        break;
+      if (filtered_weight >= setpoint * med_pct) {
+        // Target reached during burst, stop immediately
+        if (stepperX) stepperX->stopMove();
+        runallowed = false;
+        timer = millis() + 300;
+        state = 52;
+      } else if (millis() >= timer) {
+        // 2 seconds elapsed, stop and wait for stabilization
+        if (stepperX) stepperX->stopMove();
+        runallowed = false;
+        timer = millis() + 300;
+        state = 52;
       }
-      runallowed = false;
-      timer = millis() + 300;
-      state = 52;
       break;
 
     case 52: // Stab after med
@@ -351,34 +393,41 @@ void Process() {
       }
       break;
 
-    case 60: { // Slow burst
+    case 60: { // Slow burst (2 seconds)
       current_status = "Slow";
       if (filtered_weight >= setpoint * slow_pct) {
         state = 70;
         break;
       }
-      float remaining_slow = setpoint * slow_pct - filtered_weight;
-      if (remaining_slow <= 0) {
-        state = 70;
-        break;
+      if (stepperX && !stepperX->isRunning()) {
+        // Start a 2 second burst
+        // Calculate steps for 2 seconds at low speed
+        int32_t burst_steps_slow = (int32_t)((low_speed * BURST_DURATION_MS) / 1000);
+        ensureForwardDirection();
+        stepperX->setSpeedInHz(abs(low_speed));
+        stepperX->move(abs(burst_steps_slow));
+        runallowed = true;
+        timer = millis() + BURST_DURATION_MS; // Timer to stop after 2 seconds
+        state = 61; // Move to waiting state during burst
       }
-      long burst_steps_slow = (long)(remaining_slow / grams_per_step * 0.8);
-      burst_steps_slow = max(3L, min(10L, burst_steps_slow));
-      stepperX->setSpeedInHz(low_speed);
-      stepperX->move(burst_steps_slow);
-      runallowed = true;
-      state = 61;
       break;
     }
 
-    case 61: // Wait after slow burst
+    case 61: // Wait during slow burst (2 seconds)
       current_status = "Slow";
-      if (stepperX->isRunning()) {
-        break;
+      if (filtered_weight >= setpoint * slow_pct) {
+        // Target reached during burst, stop immediately
+        if (stepperX) stepperX->stopMove();
+        runallowed = false;
+        timer = millis() + 400;
+        state = 62;
+      } else if (millis() >= timer) {
+        // 2 seconds elapsed, stop and wait for stabilization
+        if (stepperX) stepperX->stopMove();
+        runallowed = false;
+        timer = millis() + 400;
+        state = 62;
       }
-      runallowed = false;
-      timer = millis() + 400;
-      state = 62;
       break;
 
     case 62: // Stab after slow
@@ -388,35 +437,42 @@ void Process() {
       }
       break;
 
-    case 70: { // Very slow burst
+    case 70: { // Very slow burst (2 seconds)
       current_status = "VSlow";
       if (filtered_weight >= setpoint - tolerance) {
         state = 0;
         Serial.println(F("Weight reached, back to waiting"));
         break;
       }
-      float remaining_vslow = setpoint - tolerance - filtered_weight;
-      if (remaining_vslow <= 0) {
-        state = 0;
-        break;
+      if (stepperX && !stepperX->isRunning()) {
+        // Start a 2 second burst
+        // Calculate steps for 2 seconds at very low speed
+        int32_t burst_steps_vslow = (int32_t)((very_low_speed * BURST_DURATION_MS) / 1000);
+        ensureForwardDirection();
+        stepperX->setSpeedInHz(abs(very_low_speed));
+        stepperX->move(abs(burst_steps_vslow));
+        runallowed = true;
+        timer = millis() + BURST_DURATION_MS; // Timer to stop after 2 seconds
+        state = 71; // Move to waiting state during burst
       }
-      long burst_steps_vslow = (long)(remaining_vslow / grams_per_step * 0.8);
-      burst_steps_vslow = max(1L, min(5L, burst_steps_vslow));
-      stepperX->setSpeedInHz(very_low_speed);
-      stepperX->move(burst_steps_vslow);
-      runallowed = true;
-      state = 71;
       break;
     }
 
-    case 71: // Wait after vslow burst
+    case 71: // Wait during vslow burst (2 seconds)
       current_status = "VSlow";
-      if (stepperX->isRunning()) {
-        break;
+      if (filtered_weight >= setpoint - tolerance) {
+        // Target reached during burst, stop immediately
+        if (stepperX) stepperX->stopMove();
+        runallowed = false;
+        timer = millis() + 500;
+        state = 72;
+      } else if (millis() >= timer) {
+        // 2 seconds elapsed, stop and wait for stabilization
+        if (stepperX) stepperX->stopMove();
+        runallowed = false;
+        timer = millis() + 500;
+        state = 72;
       }
-      runallowed = false;
-      timer = millis() + 500;
-      state = 72;
       break;
 
     case 72: // Stab after vslow
@@ -444,8 +500,9 @@ void Process() {
 
     case 102: // Executing standalone calibration burst
       initial_weight = filtered_weight;
-      stepperX->setSpeedInHz(max_speed);
-      stepperX->move(calib_steps);
+      ensureForwardDirection();
+      stepperX->setSpeedInHz(abs(max_speed));
+      stepperX->move(abs(calib_steps));
       runallowed = true;
       timer = millis() + 5000;
       state = 103;
